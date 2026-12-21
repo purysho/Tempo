@@ -527,20 +527,71 @@ describe('localisation parity', () => {
 
 describe('desktop artifact contract', () => {
   const builder = fs.readFileSync(path.join(ROOT, 'electron-builder.yml'), 'utf8');
+  const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/desktop-release.yml'), 'utf8');
+
+  /** Returns the indented block that belongs to a top-level YAML key. */
+  const section = (yaml: string, key: string): string => {
+    const lines = yaml.split('\n');
+    const start = lines.findIndex((line) => line === `${key}:`);
+    if (start < 0) return '';
+    const block: string[] = [];
+    for (const line of lines.slice(start + 1)) {
+      if (/^\S/.test(line)) break;
+      block.push(line);
+    }
+    return block.join('\n');
+  };
+  const artifactName = (key: string): string | undefined =>
+    section(builder, key).match(/^\s+artifactName:\s*(\S+)\s*$/m)?.[1];
 
   it('declares the fixed installer names for Windows, macOS (both architectures) and Linux', () => {
     // Expand electron-builder macros for the exact target architectures.
     const expand = (pattern: string, os: string, arch: string, ext: string) =>
       pattern.replace('${os}', os).replace('${arch}', arch).replace('${ext}', ext);
 
-    const win = builder.match(/artifactName:\s*(Tempo-Windows-[^\s]+)/)?.[1];
-    const mac = builder.match(/artifactName:\s*(Tempo-macOS-[^\s]+)/)?.[1];
-    const linux = builder.match(/artifactName:\s*(Tempo-Linux-[^\s]+)/)?.[1];
-    expect(win && expand(win, 'win', 'x64', 'exe')).toBe('Tempo-Windows-x64-Setup.exe');
-    expect(mac && expand(mac, 'mac', 'arm64', 'dmg')).toBe('Tempo-macOS-arm64.dmg');
-    expect(mac && expand(mac, 'mac', 'x64', 'dmg')).toBe('Tempo-macOS-x64.dmg');
-    expect(linux && expand(linux, 'linux', 'x64', 'AppImage')).toBe('Tempo-Linux-x64.AppImage');
-    expect(linux && expand(linux, 'linux', 'x64', 'deb')).toBe('Tempo-Linux-x64.deb');
+    expect(expand(artifactName('win') ?? '', 'win', 'x64', 'exe')).toBe('Tempo-Windows-x64-Setup.exe');
+    expect(expand(artifactName('mac') ?? '', 'mac', 'arm64', 'dmg')).toBe('Tempo-macOS-arm64.dmg');
+    expect(expand(artifactName('mac') ?? '', 'mac', 'x64', 'dmg')).toBe('Tempo-macOS-x64.dmg');
+
+    // electron-builder rewrites ${arch} for Linux packages (x86_64 for AppImage,
+    // amd64 for .deb), so the Linux targets must use fixed names that do not
+    // depend on ${arch}, or the release would not match the README links.
+    expect(artifactName('appImage')).toBe('Tempo-Linux-x64.${ext}');
+    expect(artifactName('deb')).toBe('Tempo-Linux-x64.${ext}');
+    expect(expand(artifactName('appImage') ?? '', 'linux', 'x64', 'AppImage')).toBe('Tempo-Linux-x64.AppImage');
+    expect(expand(artifactName('deb') ?? '', 'linux', 'x64', 'deb')).toBe('Tempo-Linux-x64.deb');
+    expect(section(builder, 'linux')).not.toMatch(/artifactName:/);
+  });
+
+  it('ad-hoc signs the macOS app so Apple silicon builds can launch', () => {
+    expect(section(builder, 'mac')).toMatch(/^\s+identity:\s*["']?-["']?\s*$/m);
+  });
+
+  it('desktop release workflow builds all three platforms on native runners and verifies them', () => {
+    expect(workflow).toMatch(/workflow_dispatch:/);
+    expect(workflow).toMatch(/tags:\s*\n\s*-\s*'v\*'/);
+    for (const runner of ['windows-latest', 'macos-15', 'macos-15-intel', 'ubuntu-latest']) expect(workflow).toContain(runner);
+    for (const asset of [
+      'Tempo-Windows-x64-Setup.exe',
+      'Tempo-macOS-arm64.dmg',
+      'Tempo-macOS-x64.dmg',
+      'Tempo-Linux-x64.AppImage',
+      'Tempo-Linux-x64.deb',
+      'SHA256SUMS.txt',
+    ]) expect(workflow).toContain(asset);
+    // Smoke tests run the unpacked apps, including the projector check in --smoke.
+    expect(workflow).toContain('release/win-unpacked/Tempo.exe --smoke');
+    expect(workflow).toContain("find release -maxdepth 6 -type f -path '*Tempo.app/Contents/MacOS/Tempo'");
+    expect(workflow).toContain('xvfb-run');
+    expect(workflow).toMatch(/release\/linux-unpacked\/tempo .*--smoke/);
+    // Checksums are generated and verified before anything is published, and an
+    // existing release is never overwritten.
+    expect(workflow).toContain('sha256sum "${EXPECTED[@]}" > SHA256SUMS.txt');
+    expect(workflow).toContain('sha256sum -c SHA256SUMS.txt');
+    expect(workflow).toContain('Refusing to overwrite it');
+    expect(workflow).toMatch(/if: needs\.prepare\.outputs\.is_release == 'true'/);
+    expect(workflow).toContain('gh release create "$TAG"');
+    expect(workflow).toContain('needs: [prepare, checksums]');
   });
 
   it('ships the required icon and web assets', () => {
@@ -572,5 +623,26 @@ describe('desktop artifact contract', () => {
     expect(main).toMatch(/--smoke/);
     // No remote origins are loaded by the shell.
     expect(main).not.toMatch(/loadURL\(\s*['"]https?:/);
+    // The bundled app is served from a private standard scheme (one origin for
+    // the teacher window and its projector, so BroadcastChannel works) and the
+    // custom scheme is registered as privileged before the app is ready.
+    expect(main).toMatch(/protocol\.registerSchemesAsPrivileged\(/);
+    expect(main).toMatch(/standard:\s*true,\s*secure:\s*true/);
+    expect(main).toContain("const APP_URL = `${APP_SCHEME}://${APP_HOST}/index.html`");
+  });
+
+  it('allows only the read-only projector popup in the desktop shell', () => {
+    const main = fs.readFileSync(path.join(ROOT, 'electron/main.cjs'), 'utf8');
+    // A popup is allowed only when it is the app's own projector page...
+    expect(main).toMatch(/function isProjectorUrl/);
+    expect(main).toContain("parsed.searchParams.get('projector') === '1'");
+    expect(main).toMatch(/if \(isProjectorUrl\(url\)\)\s*\{\s*return \{\s*action: 'allow'/);
+    // ...with the same sandboxed renderer preferences as the main window.
+    expect(main).toMatch(/overrideBrowserWindowOptions:\s*\{[\s\S]*?webPreferences: rendererPreferences\(\)/);
+    // Everything else is denied, and every other web contents (including the
+    // projector) cannot open further windows or navigate away.
+    expect(main).toMatch(/return \{ action: 'deny' \};\s*\}\);/);
+    expect(main).toMatch(/setWindowOpenHandler\(\(\) => \(\{ action: 'deny' \}\)\)/);
+    expect(main).toContain("url.startsWith(`${APP_SCHEME}://`)");
   });
 });

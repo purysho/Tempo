@@ -35,7 +35,7 @@ Releases are **tag-driven**. Do not create a GitHub Release by hand; the workflo
 
 5. Watch the **Desktop release** run. It completes these jobs in order:
    - `prepare` — validates tag against version.
-   - `build` (matrix) — `windows-latest` NSIS x64; `macos-15` DMG arm64; `macos-15-intel` DMG x64; `ubuntu-latest` AppImage + deb x64. Each runs `npm run generate:assets`, `npm run build:desktop`, `electron-builder … --publish never`, then smoke-tests the unpacked executable (`--smoke`).
+   - `build` (matrix) — `windows-latest` NSIS x64; `macos-15` DMG arm64; `macos-15-intel` DMG x64; `ubuntu-latest` AppImage + deb x64. Each runs `npm run generate:assets`, `npm run build:desktop`, `electron-builder … --publish never`, checks the installer exists under its fixed name, then smoke-tests the unpacked executable (`--smoke`). The smoke test loads the bundled app, renders the Tempo shell, starts a quick timer, opens the projector window and waits until the teacher window reports “Projector connected” — so it also proves that the desktop shell's private `tempo://bundle/` scheme, its projector popup and `BroadcastChannel` work in the packaged app. On Linux the smoke test runs under `xvfb-run` and installs any missing runtime libraries first; on macOS it runs `codesign --verify --deep --strict` for information before launching the app.
    - `checksums` — downloads every artefact, asserts exactly the five fixed names exist and are non-empty, writes `SHA256SUMS.txt`, verifies it with `sha256sum -c`, uploads the set.
    - `publish` — re-verifies checksums, checks `gh release view "$TAG"` and **fails if the release already exists**, then calls `gh release create` once with the five installers and `SHA256SUMS.txt`. The release notes are generated with direct download links.
 
@@ -57,13 +57,19 @@ Releases are **tag-driven**. Do not create a GitHub Release by hand; the workflo
 
 The checksum job fails if any file is missing, empty or unexpected, so a broken build never reaches the release step.
 
+Each build job also checks that its installer exists under the exact fixed name before uploading. Note that electron-builder rewrites `${arch}` for Linux packages (`x86_64` for AppImage, `amd64` for `.deb`), which is why `electron-builder.yml` sets `artifactName: Tempo-Linux-x64.${ext}` explicitly under the `appImage` and `deb` targets instead of under `linux`. A unit test (`tests/platform.test.ts`, “desktop artifact contract”) keeps these names, the workflow and the README links in agreement.
+
 ## macOS architecture runners
 
 `macos-15` is Apple silicon (arm64) and produces the arm64 DMG natively. `macos-15-intel` is Intel (x64) and produces the x64 DMG natively. Building each on its own architecture avoids Rosetta surprises in native modules and lets the smoke test run the same architecture it packaged.
 
 ## Code signing
 
-No signing identities are configured (`CSC_IDENTITY_AUTO_DISCOVERY=false`, `identity: null`). Installers are unsigned; the README explains the SmartScreen and Gatekeeper first-run steps. If certificates are added later, store them only in GitHub Actions secrets (`CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`, Windows certificate variables) and add them to the build step's `env`. Never commit certificates or passwords.
+No signing certificates are configured (`CSC_IDENTITY_AUTO_DISCOVERY=false`). Windows and Linux installers are unsigned; the README explains the SmartScreen first-run step.
+
+The macOS app is **ad-hoc signed** (`mac.identity: "-"` in `electron-builder.yml`). Ad-hoc signing needs no certificate, but it is required: Apple silicon refuses to launch arm64 apps that have no signature at all. The DMG is still not notarized, so a downloaded copy shows the usual unidentified-developer prompt and is opened with right-click → **Open** the first time. The smoke step runs `codesign --verify --deep --strict` on the bundle for information and then launches the app, which is the real gate.
+
+If Developer ID / EV certificates are added later, store them only in GitHub Actions secrets (`CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`, Windows certificate variables), set `mac.identity` to the certificate name and add the secrets to the build step's `env`. Never commit certificates or passwords.
 
 ## If something fails
 

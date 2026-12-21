@@ -42,7 +42,10 @@ mac:
   artifactName: Tempo-macOS-${arch}.${ext}
   hardenedRuntime: false
   gatekeeperAssess: false
-  identity: null
+  # "-" means ad-hoc signing: no certificate is needed, but Apple silicon
+  # refuses to launch arm64 apps without a signature. The DMG is still not
+  # notarized, so macOS shows the usual first-run "Open" prompt.
+  identity: "-"
   minimumSystemVersion: "11.0"
 
 dmg:
@@ -63,9 +66,17 @@ linux:
   description: Tempo is a calm classroom timer and lesson sequencer with a private teacher screen and a read-only projector. Works offline and keeps data on the device.
   maintainer: Oliver Mclennan (Purysho) <purysho@users.noreply.github.com>
   vendor: Purysho
-  artifactName: Tempo-Linux-${arch}.${ext}
+  # No artifactName here: electron-builder rewrites ${arch} to the packaging
+  # architecture for Linux (x86_64 for AppImage, amd64 for .deb). The fixed
+  # Tempo asset names are therefore set per target below.
   desktop:
     entry:
       Name: Tempo
       Comment: Classroom timer and lesson sequencer
       Categories: Education;Utility;
+
+appImage:
+  artifactName: Tempo-Linux-x64.${ext}
+
+deb:
+  artifactName: Tempo-Linux-x64.${ext}
