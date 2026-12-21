@@ -1,0 +1,576 @@
+import 'fake-indexeddb/auto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { DiscontinuityDetector } from '../src/clock/clock';
+import {
+  applyImport,
+  buildBackup,
+  buildPrintableSchedule,
+  csvCell,
+  previewBackup,
+  serializeBackup,
+  summariesToCsv,
+} from '../src/domain/export';
+import { applyAction, createQuickRun, createRunFromTemplate } from '../src/domain/reducer';
+import { DEMO_IDS, getDemoTemplates, type SupportedLocale } from '../src/domain/samples';
+import { DEFAULT_SETTINGS, makeStage } from '../src/domain/template';
+import { summaryFromRun } from '../src/domain/timing';
+import { LIMITS, type Run, type Stage, type Template } from '../src/domain/types';
+import { createTranslator, formatClockWords, LOCALES, messagesFor } from '../src/i18n';
+import { createProjectorSnapshot, isValidProjectorSnapshot, PROJECTOR_CHANNEL, ProjectorReceiver, randomProjectorToken, type ProjectorSnapshot } from '../src/projector/protocol';
+import { ActiveRunExistsError, MemoryBackend, StorageConflictError, StorageLimitError } from '../src/storage/backend';
+import { IndexedDbBackend } from '../src/storage/indexeddb';
+import { TempoRepository } from '../src/storage/repository';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+let counter = 0;
+function uid(): string {
+  counter += 1;
+  return `50000000-0000-4000-8000-${String(counter).padStart(12, '0')}`;
+}
+
+function stage(title: string, durationMs: number, extra: Partial<Stage> = {}): Stage {
+  return makeStage({ id: uid(), title, instructions: `${title} instructions`, durationMs, kind: 'custom', ...extra });
+}
+
+function template(title: string, stages: Stage[], overrides: Partial<Template> = {}): Template {
+  return {
+    id: uid(),
+    title,
+    stages,
+    settings: { ...DEFAULT_SETTINGS },
+    builtin: false,
+    createdAt: 1_000,
+    updatedAt: 1_000,
+    ...overrides,
+  };
+}
+
+function quickRun(at = 0): Run {
+  const run = createQuickRun(60_000, 'countdown', false, { mono: at, wall: 1_765_000_000_000 + at });
+  return applyAction(run, { type: 'START', at: { mono: at + 10, wall: 1_765_000_000_010 } }).run;
+}
+
+/** Runs `fn` with an IndexedDB database name unique to this call. */
+async function withCleanIndexedDb(name: string, fn: (backend: IndexedDbBackend) => Promise<void>): Promise<void> {
+  await new Promise<void>((resolve) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onsuccess = () => resolve();
+    request.onerror = () => resolve();
+    request.onblocked = () => resolve();
+  });
+  // The backend uses a fixed database name, so tests clear it through its own API.
+  const backend = new IndexedDbBackend();
+  await backend.clearAll();
+  await fn(backend);
+  await backend.clearAll();
+}
+
+describe('storage: templates and demos', () => {
+  it('merges demo overrides with bundled demos and keeps custom templates newest-first', async () => {
+    const backend = new MemoryBackend();
+    const repo = new TempoRepository(backend);
+    const older = template('Older lesson', [stage('A', 60_000)], { updatedAt: 1_000 });
+    const newer = template('Newer lesson', [stage('B', 60_000)], { updatedAt: 5_000 });
+    // Write directly so the stored updatedAt values stay distinct and deterministic.
+    await backend.putTemplate(older, LIMITS.maxTemplates);
+    await backend.putTemplate(newer, LIMITS.maxTemplates);
+    const editedOral = getDemoTemplates('en-GB')[0];
+    editedOral.title = 'My edited oral lesson';
+    editedOral.updatedAt = 9_999;
+    await repo.saveTemplate(editedOral);
+
+    const effective = await repo.effectiveTemplates('en-GB');
+    expect(effective.map((item) => item.title)).toEqual(['My edited oral lesson', 'Revision · 15-minute session', 'Newer lesson', 'Older lesson']);
+    expect(effective.filter((item) => item.demoKey === undefined).map((item) => item.title)).toEqual(['Newer lesson', 'Older lesson']);
+
+    // A stored override is keyed by the stable demo ID, so the teacher's edit
+    // replaces that demo in either language; the other demo stays localized.
+    const zh = await repo.effectiveTemplates('zh-Hans');
+    expect(zh[0].title).toBe('My edited oral lesson');
+    expect(zh[1].title).toBe('复习 · 15分钟课堂');
+  });
+
+  it('resets demos without deleting any user template', async () => {
+    const repo = new TempoRepository(new MemoryBackend());
+    const mine = template('My lesson', [stage('A', 60_000)]);
+    await repo.saveTemplate(mine);
+    const edited = getDemoTemplates('en-GB')[0];
+    edited.title = 'Changed';
+    await repo.saveTemplate(edited);
+
+    await repo.resetDemoTemplates();
+    const effective = await repo.effectiveTemplates('en-GB');
+    expect(effective.map((item) => item.title)).toEqual(['Oral English · 40-minute lesson', 'Revision · 15-minute session', 'My lesson']);
+  });
+
+  it('refuses to delete bundled demo IDs but deletes custom templates', async () => {
+    const backend = new MemoryBackend();
+    const repo = new TempoRepository(backend);
+    const mine = template('Custom', [stage('A', 60_000)]);
+    await repo.saveTemplate(mine);
+    await expect(repo.deleteTemplate(DEMO_IDS[0])).rejects.toThrow(/demo/i);
+    await repo.deleteTemplate(mine.id);
+    expect(await backend.listTemplates()).toEqual([]);
+  });
+
+  it('rejects invalid templates and enforces the template limit', async () => {
+    const repo = new TempoRepository(new MemoryBackend());
+    const invalid = template('Bad', [stage('Too long', LIMITS.stageMaxMs + 1_000)]);
+    await expect(repo.saveTemplate(invalid)).rejects.toThrow();
+
+    for (let i = 0; i < LIMITS.maxTemplates; i += 1) {
+      await repo.saveTemplate(template(`Lesson ${i}`, [stage('A', 60_000)]));
+    }
+    await expect(repo.saveTemplate(template('One too many', [stage('A', 60_000)]))).rejects.toThrow(StorageLimitError);
+  });
+
+  it('surfaces write failures without corrupting stored state', async () => {
+    const backend = new MemoryBackend();
+    const repo = new TempoRepository(backend);
+    const mine = template('Safe', [stage('A', 60_000)]);
+    await repo.saveTemplate(mine);
+    backend.failWrites = true;
+    await expect(repo.saveTemplate(template('Lost', [stage('A', 60_000)]))).rejects.toThrow(/Simulated/);
+    backend.failWrites = false;
+    expect((await backend.listTemplates()).map((item) => item.title)).toEqual(['Safe']);
+  });
+});
+
+describe('storage: run persistence, conflicts and recovery', () => {
+  it('allows only one active run at a time', async () => {
+    const backend = new MemoryBackend();
+    const repo = new TempoRepository(backend);
+    const run = quickRun();
+    await repo.startRun(run);
+    await expect(repo.startRun(quickRun(50))).rejects.toThrow(ActiveRunExistsError);
+    expect((await repo.loadActiveRun({ mono: 100, wall: 1 })).run?.id).toBe(run.id);
+  });
+
+  it('rejects an older revision overwriting a newer checkpoint', async () => {
+    const backend = new MemoryBackend();
+    const repo = new TempoRepository(backend);
+    const run = quickRun();
+    await repo.startRun(run);
+    const newer = { ...run, revision: run.revision + 5 };
+    await repo.saveCheckpoint(newer);
+    await expect(repo.saveCheckpoint({ ...run, revision: run.revision + 2 })).rejects.toThrow(StorageConflictError);
+    expect((await backend.loadActiveRun())?.revision).toBe(newer.revision);
+  });
+
+  it('restores a running checkpoint as paused after reload and keeps the audit trail', async () => {
+    const repo = new TempoRepository(new MemoryBackend());
+    const lesson = template('Reload lesson', [stage('One', 60_000), stage('Two', 60_000)]);
+    const started = applyAction(createRunFromTemplate(lesson, { mono: 0, wall: 1_000 }), { type: 'START', at: { mono: 1_000, wall: 2_000 } }).run as Run;
+    await repo.startRun(started);
+
+    const loaded = await repo.loadActiveRun({ mono: 20_000, wall: 21_000 });
+    expect(loaded.restored).toBe(true);
+    expect(loaded.run?.status).toBe('paused');
+    expect(loaded.run?.interruption).toBe('reload');
+    // The single attempt from before the reload is preserved and can be resumed.
+    expect(loaded.run?.attempts).toHaveLength(1);
+    expect(loaded.run?.attempts[0].id).toBe(started.attempts[0].id);
+    expect(loaded.run?.revision).toBe(started.revision + 1);
+    const resumed = applyAction(loaded.run as Run, { type: 'RESUME', at: { mono: 20_100, wall: 21_100 } });
+    expect(resumed.run.status).toBe('running');
+    expect(resumed.run.interruption).toBeNull();
+  });
+
+  it('finishes a run, stores the summary and clears the active slot', async () => {
+    const repo = new TempoRepository(new MemoryBackend());
+    const run = quickRun();
+    await repo.startRun(run);
+    const ended = applyAction(run, { type: 'END', at: { mono: 15_000, wall: 1_765_000_015_000 } }).run as Run;
+    const summary = await repo.finishRun(ended, true);
+    expect(summary.id).toBe(ended.id);
+    expect(summary.actualMs).toBeGreaterThan(0);
+    expect(await repo.loadActiveRun({ mono: 0, wall: 0 })).toMatchObject({ run: null });
+    expect((await repo.listSummaries()).map((item) => item.id)).toEqual([summary.id]);
+  });
+
+  it('enforces the saved-summary limit for finishRun and putSummary', async () => {
+    const backend = new MemoryBackend();
+    const repo = new TempoRepository(backend);
+    const run = quickRun();
+    const base = summaryFromRun(applyAction(run, { type: 'END', at: { mono: 5_000, wall: 1_765_000_005_000 } }).run);
+    for (let i = 0; i < LIMITS.maxRunSummaries; i += 1) await repo.putSummary({ ...base, id: `summary-${i}` });
+    await expect(repo.putSummary({ ...base, id: 'one-too-many' })).rejects.toThrow(StorageLimitError);
+    // Overwriting an existing summary is still allowed at the limit.
+    await expect(repo.putSummary({ ...base, id: 'summary-0' })).resolves.toBeUndefined();
+  });
+
+  it('persists templates, runs, summaries and metadata in IndexedDB with the same guarantees', async () => {
+    await withCleanIndexedDb('tempo-platform-test', async (backend) => {
+      const repo = new TempoRepository(backend);
+      const lesson = template('Indexed lesson', [stage('One', 60_000), stage('Two', 120_000)]);
+      await repo.saveTemplate(lesson);
+      expect((await backend.listTemplates()).map((item) => item.title)).toEqual(['Indexed lesson']);
+
+      // Survives a brand-new backend instance (a reload in the browser).
+      const reopened = new TempoRepository(new IndexedDbBackend());
+      const effective = await reopened.effectiveTemplates('en-GB');
+      expect(effective.map((item) => item.title)).toContain('Indexed lesson');
+
+      const run = applyAction(createRunFromTemplate(lesson, { mono: 0, wall: 1_000 }), { type: 'START', at: { mono: 100, wall: 1_100 } }).run as Run;
+      await reopened.startRun(run);
+      await expect(reopened.startRun(quickRun(200))).rejects.toThrow(ActiveRunExistsError);
+      await reopened.saveCheckpoint({ ...run, revision: run.revision + 3 });
+      await expect(reopened.saveCheckpoint(run)).rejects.toThrow(StorageConflictError);
+
+      const restored = await new TempoRepository(new IndexedDbBackend()).loadActiveRun({ mono: 9_000, wall: 9_000 });
+      expect(restored.restored).toBe(true);
+      expect(restored.run?.status).toBe('paused');
+
+      const ended = applyAction({ ...run, revision: run.revision + 3 }, { type: 'END', at: { mono: 7_000, wall: 8_000 } }).run as Run;
+      const summary = await reopened.finishRun(ended, true);
+      expect((await reopened.listSummaries())[0].id).toBe(summary.id);
+      expect(await reopened.loadActiveRun({ mono: 0, wall: 0 })).toMatchObject({ run: null });
+
+      await reopened.setMeta('tempo.example', { ok: true });
+      expect(await new TempoRepository(new IndexedDbBackend()).getMeta('tempo.example')).toEqual({ ok: true });
+
+      await reopened.clearAll();
+      expect(await backend.listTemplates()).toEqual([]);
+      expect(await reopened.listSummaries()).toEqual([]);
+    });
+  });
+});
+
+describe('export, import and print', () => {
+  const lesson = (): Template => template('Import me', [stage('Intro', 60_000, { privateNote: 'SECRET-NOTE' }), stage('Main', 120_000, { instructions: '<b>Careful</b> & kind' })]);
+
+  it('round-trips a backup and previews it accurately', () => {
+    const source = lesson();
+    const summary = summaryFromRun(applyAction(quickRun(), { type: 'END', at: { mono: 15_000, wall: 1_765_000_015_000 } }).run);
+    const text = serializeBackup(buildBackup([source], [summary], new Date('2026-12-21T10:00:00Z')));
+    const preview = previewBackup(text);
+    expect(preview.ok).toBe(true);
+    expect(preview.errors).toEqual([]);
+    expect(preview).toMatchObject({ templateCount: 1, stageCount: 2, totalDurationMs: 180_000, summaryCount: 1, demoOverrides: 0 });
+    expect(preview.bytes).toBe(new TextEncoder().encode(text).byteLength);
+    expect(preview.backup?.templates[0].title).toBe('Import me');
+  });
+
+  it('rejects malformed, oversized, unknown-version and non-Tempo JSON', () => {
+    expect(previewBackup('{ not json').errors[0]).toMatch(/not valid JSON/);
+    expect(previewBackup('[]').ok).toBe(false);
+    expect(previewBackup(JSON.stringify({ app: 'tempo', version: 2, exportedAt: new Date().toISOString(), templates: [] })).errors.join(' ')).toMatch(/Unsupported backup version/);
+    expect(previewBackup(JSON.stringify({ app: 'other', version: 1, exportedAt: new Date().toISOString(), templates: [] })).ok).toBe(false);
+    const huge = JSON.stringify({ app: 'tempo', version: 1, exportedAt: new Date().toISOString(), templates: [], pad: 'x'.repeat(1024) });
+    expect(previewBackup(huge, 512).errors.join(' ')).toMatch(/limit is 5 MB/);
+    expect(() => serializeBackup(buildBackup([lesson()], undefined), 10)).toThrow(/limit/);
+  });
+
+  it('rejects duplicate IDs, invalid durations, excess counts and broken demo references', () => {
+    const a = lesson();
+    const b = lesson();
+    b.id = a.id;
+    const dupTemplates = JSON.parse(JSON.stringify(buildBackup([a, b], undefined)));
+    expect(previewBackup(JSON.stringify(dupTemplates)).errors.join(' ')).toMatch(/duplicates another template/);
+
+    const dupStages = lesson();
+    dupStages.stages[1].id = dupStages.stages[0].id;
+    expect(previewBackup(JSON.stringify(buildBackup([dupStages], undefined))).errors.join(' ')).toMatch(/stage ids/i);
+
+    const badDuration = lesson();
+    badDuration.stages[0].durationMs = 500;
+    expect(previewBackup(JSON.stringify(buildBackup([badDuration], undefined))).errors.join(' ')).toMatch(/duration/i);
+
+    const tooLong = lesson();
+    tooLong.stages[0].durationMs = LIMITS.stageMaxMs + 1;
+    expect(previewBackup(JSON.stringify(buildBackup([tooLong], undefined))).ok).toBe(false);
+
+    const brokenDemo = lesson();
+    brokenDemo.demoKey = 'oralEnglish40';
+    expect(previewBackup(JSON.stringify(buildBackup([brokenDemo], undefined))).errors.join(' ')).toMatch(/unknown bundled demo/);
+
+    const realDemoEdit = getDemoTemplates('en-GB')[0];
+    expect(previewBackup(JSON.stringify(buildBackup([realDemoEdit], undefined))).demoOverrides).toBe(1);
+
+    const many = Array.from({ length: LIMITS.maxTemplates + 1 }, (_, i) => template(`T${i}`, [stage('A', 60_000)]));
+    const oversized = { app: 'tempo', version: 1, exportedAt: new Date().toISOString(), templates: many };
+    expect(previewBackup(JSON.stringify(oversized)).errors.join(' ')).toMatch(/limit is 100/);
+  });
+
+  it('merges with remapped IDs and never overwrites existing templates', () => {
+    const existing = template('Existing', [stage('A', 60_000)]);
+    const incoming = lesson();
+    const backup = buildBackup([incoming], undefined).templates;
+    const result = applyImport([existing], { app: 'tempo', version: 1, exportedAt: new Date().toISOString(), templates: backup }, 'merge', 42_000);
+    expect(result.templates).toHaveLength(1);
+    const merged = result.templates[0];
+    expect(merged.id).not.toBe(incoming.id);
+    expect(merged.stages.every((item) => !incoming.stages.some((orig) => orig.id === item.id))).toBe(true);
+    expect(merged.builtin).toBe(false);
+    expect(merged.demoKey).toBeUndefined();
+    expect(merged.createdAt).toBe(42_000);
+    expect(merged.stages.map((item) => item.privateNote)).toEqual(incoming.stages.map((item) => item.privateNote));
+    expect(result.summariesReplace).toBe(false);
+  });
+
+  it('replaces everything only in replace mode and refuses to exceed the limit', () => {
+    const current = template('Existing', [stage('A', 60_000)]);
+    const incoming = lesson();
+    const next = template('Demo replacement', [stage('B', 60_000)], { demoKey: 'revision15', id: DEMO_IDS[1], builtin: true });
+    const backup = { app: 'tempo' as const, version: 1 as const, exportedAt: new Date().toISOString(), templates: [incoming, next] };
+    const replaced = applyImport([current], backup, 'replace', 7_000);
+    expect(replaced.templates.map((item) => item.title)).toEqual(['Import me', 'Demo replacement']);
+    expect(replaced.templates[0].id).toBe(incoming.id);
+    expect(replaced.summariesReplace).toBe(false);
+
+    const many = Array.from({ length: LIMITS.maxTemplates + 1 }, (_, i) => template(`T${i}`, [stage('A', 60_000)]));
+    expect(() => applyImport([current], { app: 'tempo', version: 1, exportedAt: new Date().toISOString(), templates: many }, 'replace')).toThrow(/limit/);
+    expect(() => applyImport(many, { app: 'tempo', version: 1, exportedAt: new Date().toISOString(), templates: [incoming] }, 'merge')).toThrow(/limit/);
+  });
+
+  it('opens count-up templates as countdown with a warning', () => {
+    const countUp = template('Weird', [stage('A', 60_000)], { settings: { ...DEFAULT_SETTINGS, mode: 'countUp' } });
+    const preview = previewBackup(JSON.stringify(buildBackup([countUp], undefined)));
+    expect(preview.ok).toBe(true);
+    expect(preview.warnings.join(' ')).toMatch(/count-up/);
+    const applied = applyImport([], { app: 'tempo', version: 1, exportedAt: new Date().toISOString(), templates: [countUp] }, 'merge');
+    expect(applied.templates[0].settings.mode).toBe('countdown');
+  });
+
+  it('neutralises spreadsheet formulas in CSV cells and rounds-trips quotes and newlines', () => {
+    for (const dangerous of ['=SUM(A1)', '+1-1', '-2+3', '@import', '\tcmd', '  =cmd']) {
+      const cell = csvCell(dangerous);
+      expect(cell.startsWith('"\'')).toBe(true);
+    }
+    expect(csvCell('plain')).toBe('"plain"');
+    expect(csvCell('say "hello"')).toBe('"say ""hello"""');
+    expect(csvCell('two\nlines')).toBe('"two\nlines"');
+    expect(csvCell(1234)).toBe('"1234"');
+
+    const run = quickRun();
+    const ended = applyAction(run, { type: 'END', at: { mono: 12_000, wall: 1_765_000_012_000 } }).run;
+    const csv = summariesToCsv([{ ...summaryFromRun(ended), title: '=HYPERLINK("http://x")' }]);
+    const lines = csv.split('\r\n');
+    expect(lines[0]).toContain('"title"');
+    expect(lines[1].startsWith('"\'=HYPERLINK(""http://x"")"')).toBe(true);
+    // No cell in the data row begins with a raw formula trigger.
+    for (const cell of lines[1].split('","')) {
+      expect(cell.replace(/^"/, '')).not.toMatch(/^[=+\-@\t\r]/);
+    }
+  });
+
+  it('builds a printable schedule that omits private notes and escapes HTML in both locales', () => {
+    for (const locale of LOCALES as readonly SupportedLocale[]) {
+      const templateToPrint = lesson();
+      templateToPrint.stages[0].privateNote = 'SECRET-NOTE <script>alert(1)</script>';
+      const html = buildPrintableSchedule(templateToPrint, locale);
+      expect(html).not.toContain('SECRET-NOTE');
+      expect(html).not.toContain('<script>alert(1)</script>');
+      expect(html).toContain('&lt;b&gt;Careful&lt;/b&gt; &amp; kind');
+      expect(html).toContain('Import me');
+      expect(html).toContain(locale === 'zh-Hans' ? '课堂活动安排' : 'Lesson schedule');
+      expect(html).toContain(locale === 'zh-Hans' ? 'lang="zh-Hans"' : 'lang="en-GB"');
+      expect(html).toMatch(/@media print/);
+    }
+  });
+});
+
+describe('projector protocol', () => {
+  const SECRET = 'PRIVATE-TEACHER-NOTE-DO-NOT-LEAK';
+
+  function demoRun(): Run {
+    const oral = getDemoTemplates('en-GB')[0];
+    oral.stages[0].privateNote = SECRET;
+    const run = createRunFromTemplate(oral, { mono: 0, wall: 1_000 });
+    return applyAction(run, { type: 'START', at: { mono: 100, wall: 1_100 } }).run;
+  }
+
+  it('never includes private notes in snapshot fields or serialized messages', () => {
+    const snapshot = createProjectorSnapshot(demoRun(), 1, 5_000);
+    expect(JSON.stringify(snapshot)).not.toContain(SECRET);
+    expect(Object.keys(snapshot)).not.toContain('privateNote');
+    expect('privateNote' in snapshot).toBe(false);
+    for (const item of Object.values(snapshot)) {
+      expect(String(item)).not.toContain(SECRET);
+    }
+    expect(isValidProjectorSnapshot(snapshot)).toBe(true);
+  });
+
+  it('shows instructions and next title only when the teacher enabled them', () => {
+    const run = demoRun();
+    const shown = createProjectorSnapshot(run, 1, 5_000);
+    expect(shown.instructions).toContain('Answer in a full sentence.');
+    expect(shown.nextTitle).toBe('Vocabulary');
+
+    const hiddenRun: Run = {
+      ...run,
+      settings: { ...run.settings, showInstructions: false, showNextTitle: false, showTimer: false },
+    };
+    const hidden = createProjectorSnapshot(hiddenRun, 1, 5_000);
+    expect(hidden.instructions).toBe('');
+    expect(hidden.nextTitle).toBeNull();
+    expect(hidden.showTimer).toBe(false);
+    expect(hidden.showInstructions).toBe(false);
+    expect(hidden.showNextTitle).toBe(false);
+  });
+
+  it('rejects snapshots with extra fields, bad clocks or out-of-range values', () => {
+    const good = createProjectorSnapshot(demoRun(), 1, 5_000);
+    const withExtra = { ...good, privateNote: SECRET };
+    expect(isValidProjectorSnapshot(withExtra)).toBe(false);
+    expect(isValidProjectorSnapshot({ ...good, clock: 'banana' })).toBe(false);
+    expect(isValidProjectorSnapshot({ ...good, progress: 1.5 })).toBe(false);
+    expect(isValidProjectorSnapshot({ ...good, stageIndex: good.stageCount })).toBe(false);
+    expect(isValidProjectorSnapshot({ ...good, title: 'x'.repeat(LIMITS.titleMax + 1) })).toBe(false);
+    expect(isValidProjectorSnapshot({ ...good, seq: 0 })).toBe(false);
+    const missing = { ...good } as Record<string, unknown>;
+    delete missing.showNextTitle;
+    expect(isValidProjectorSnapshot(missing)).toBe(false);
+  });
+
+  it('rejects wrong tokens, replays and mutations, and accepts increasing snapshots', () => {
+    const receiver = new ProjectorReceiver('token-AAAAAAAAAAAAAAAA');
+    const snapshot = createProjectorSnapshot(demoRun(), 1, 5_000);
+    const wrap = (value: ProjectorSnapshot, token = 'token-AAAAAAAAAAAAAAAA') => ({ channel: PROJECTOR_CHANNEL, kind: 'snapshot', token, snapshot: value });
+
+    const reasonOf = (result: ReturnType<ProjectorReceiver['receive']>) => (result.accepted ? 'accepted' : result.reason);
+    expect(receiver.receive(wrap(snapshot, 'token-WRONGWRONGWRONGW'), 5_000).accepted).toBe(false);
+    const first = receiver.receive(wrap(snapshot), 5_000);
+    expect(first.accepted).toBe(true);
+    expect(first.stale).toBe(false);
+    expect(reasonOf(receiver.receive(wrap(snapshot), 5_100))).toBe('stale-or-duplicate-sequence');
+    expect(receiver.receive(wrap({ ...snapshot, seq: 2, title: 'Updated' }), 5_200).snapshot?.title).toBe('Updated');
+
+    // Archived/older snapshots and forged timestamps never travel backwards.
+    const replayed = receiver.receive(wrap({ ...snapshot, seq: 1, title: 'Old' }), 5_300);
+    expect(replayed.accepted).toBe(false);
+    expect(replayed.snapshot?.title).toBe('Updated');
+
+    const raw = wrap({ ...snapshot, seq: 3 } as ProjectorSnapshot);
+    (raw.snapshot as unknown as Record<string, unknown>).title = 'x'.repeat(500);
+    expect(reasonOf(receiver.receive(raw, 5_400))).toBe('invalid-or-wrong-token');
+  });
+
+  it('becomes stale after three seconds without a valid message and recovers on the next one', () => {
+    const receiver = new ProjectorReceiver('token-BBBBBBBBBBBBBBBB');
+    const snapshot = createProjectorSnapshot(demoRun(), 1, 0);
+    const message = { channel: PROJECTOR_CHANNEL, kind: 'snapshot' as const, token: 'token-BBBBBBBBBBBBBBBB', snapshot };
+    expect(receiver.receive(message, 1_000).stale).toBe(false);
+    expect(receiver.receive({ channel: PROJECTOR_CHANNEL, kind: 'heartbeat', token: 'token-BBBBBBBBBBBBBBBB', seq: 1 }, 3_000).stale).toBe(false);
+    expect(receiver.tick(6_000).stale).toBe(false);
+    expect(receiver.tick(6_001).stale).toBe(true);
+    expect(receiver.receive({ channel: PROJECTOR_CHANNEL, kind: 'heartbeat', token: 'token-BBBBBBBBBBBBBBBB', seq: 1 }, 7_000).stale).toBe(false);
+    expect(receiver.tick(7_000).snapshot?.title).toBe('Warm-up');
+  });
+
+  it('treats bye as closed and ignores heartbeats after it', () => {
+    const receiver = new ProjectorReceiver('token-CCCCCCCCCCCCCCCC');
+    const snapshot = createProjectorSnapshot(demoRun(), 1, 0);
+    const token = 'token-CCCCCCCCCCCCCCCC';
+    receiver.receive({ channel: PROJECTOR_CHANNEL, kind: 'snapshot', token, snapshot }, 100);
+    const bye = receiver.receive({ channel: PROJECTOR_CHANNEL, kind: 'bye', token }, 200);
+    expect(bye.accepted).toBe(true);
+    expect(receiver.tick(300).stale).toBe(true);
+    expect(receiver.receive({ channel: PROJECTOR_CHANNEL, kind: 'heartbeat', token, seq: 5 }, 400).stale).toBe(true);
+  });
+
+  it('generates unguessable, URL-safe tokens', () => {
+    const tokens = new Set(Array.from({ length: 50 }, () => randomProjectorToken()));
+    expect(tokens.size).toBe(50);
+    for (const token of tokens) expect(token).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
+  });
+});
+
+describe('clock discontinuity detection', () => {
+  it('flags gaps over five seconds, backwards monotonic time and wall-clock jumps, but not ordinary ticks', () => {
+    const detector = new DiscontinuityDetector();
+    expect(detector.observe({ mono: 0, wall: 1_000 })).toBeNull();
+    expect(detector.observe({ mono: 17, wall: 1_017 })).toBeNull();
+    expect(detector.observe({ mono: 1_016, wall: 2_016 })).toBeNull();
+    expect(detector.observe({ mono: 6_017, wall: 7_017_000 })).toMatchObject({ reason: 'clock-jump' });
+    detector.reset();
+    detector.observe({ mono: 10_000, wall: 50_000 });
+    expect(detector.observe({ mono: 15_017, wall: 55_017 })).toMatchObject({ reason: 'suspension' });
+    detector.reset();
+    detector.observe({ mono: 20_000, wall: 60_000 });
+    expect(detector.observe({ mono: 19_000, wall: 61_000 })).toMatchObject({ reason: 'suspension' });
+    detector.reset();
+    detector.observe({ mono: 30_000, wall: 70_000 });
+    expect(detector.observe({ mono: 31_500, wall: 71_500 })).toBeNull();
+  });
+});
+
+describe('localisation parity', () => {
+  const placeholders = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort().join(',');
+
+  it('has the same message keys and placeholders in English and Simplified Chinese', () => {
+    const en = messagesFor('en-GB');
+    const zh = messagesFor('zh-Hans');
+    expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort());
+    for (const key of Object.keys(en) as (keyof typeof en)[]) {
+      expect(en[key].trim().length, `en-GB ${key}`).toBeGreaterThan(0);
+      expect(zh[key].trim().length, `zh-Hans ${key}`).toBeGreaterThan(0);
+      expect(placeholders(zh[key]), `placeholders for ${key}`).toBe(placeholders(en[key]));
+    }
+  });
+
+  it('formats times, counts and dates in each locale without leaving English words in Chinese output', () => {
+    expect(formatClockWords(2_400_000, 'en-GB')).toMatch(/^40\s*min/);
+    expect(formatClockWords(2_400_000, 'zh-Hans')).toMatch(/40\s*分钟/);
+    expect(formatClockWords(90_000, 'zh-Hans')).toMatch(/1\s*分\s*钟?\s*30\s*秒/);
+    const zh = createTranslator('zh-Hans');
+    expect(zh('stageOf', { n: 2, total: 6 })).toContain('2');
+    expect(zh('stageOf', { n: 2, total: 6 })).not.toMatch(/stage of/i);
+    const en = createTranslator('en-GB');
+    expect(en('stageOf', { n: 2, total: 6 })).toBe('Stage 2 of 6');
+  });
+});
+
+describe('desktop artifact contract', () => {
+  const builder = fs.readFileSync(path.join(ROOT, 'electron-builder.yml'), 'utf8');
+
+  it('declares the fixed installer names for Windows, macOS (both architectures) and Linux', () => {
+    // Expand electron-builder macros for the exact target architectures.
+    const expand = (pattern: string, os: string, arch: string, ext: string) =>
+      pattern.replace('${os}', os).replace('${arch}', arch).replace('${ext}', ext);
+
+    const win = builder.match(/artifactName:\s*(Tempo-Windows-[^\s]+)/)?.[1];
+    const mac = builder.match(/artifactName:\s*(Tempo-macOS-[^\s]+)/)?.[1];
+    const linux = builder.match(/artifactName:\s*(Tempo-Linux-[^\s]+)/)?.[1];
+    expect(win && expand(win, 'win', 'x64', 'exe')).toBe('Tempo-Windows-x64-Setup.exe');
+    expect(mac && expand(mac, 'mac', 'arm64', 'dmg')).toBe('Tempo-macOS-arm64.dmg');
+    expect(mac && expand(mac, 'mac', 'x64', 'dmg')).toBe('Tempo-macOS-x64.dmg');
+    expect(linux && expand(linux, 'linux', 'x64', 'AppImage')).toBe('Tempo-Linux-x64.AppImage');
+    expect(linux && expand(linux, 'linux', 'x64', 'deb')).toBe('Tempo-Linux-x64.deb');
+  });
+
+  it('ships the required icon and web assets', () => {
+    for (const file of [
+      'public/favicon.svg', 'public/icons/icon.svg', 'public/icons/icon-192.png', 'public/icons/icon-512.png',
+      'public/icons/icon-maskable-512.png', 'public/icons/apple-touch-icon.png', 'public/manifest.webmanifest',
+      'public/sw.js', 'desktop-assets/icon.png', 'marketing/hero.png', 'electron/main.cjs',
+    ]) {
+      expect(fs.existsSync(path.join(ROOT, file)), file).toBe(true);
+      expect(fs.statSync(path.join(ROOT, file)).size, file).toBeGreaterThan(100);
+    }
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/manifest.webmanifest'), 'utf8'));
+    expect(manifest.start_url).toBe('/Tempo/');
+    expect(manifest.display).toBe('standalone');
+    for (const icon of manifest.icons) {
+      expect(fs.existsSync(path.join(ROOT, 'public', icon.src)), icon.src).toBe(true);
+    }
+  });
+
+  it('keeps the Electron renderer sandboxed and offline', () => {
+    const main = fs.readFileSync(path.join(ROOT, 'electron/main.cjs'), 'utf8');
+    expect(main).toMatch(/contextIsolation:\s*true/);
+    expect(main).toMatch(/nodeIntegration:\s*false/);
+    expect(main).toMatch(/sandbox:\s*true/);
+    expect(main).toMatch(/setWindowOpenHandler/);
+    expect(main).toMatch(/action:\s*'deny'/);
+    expect(main).toMatch(/setPermissionRequestHandler/);
+    expect(main).toMatch(/callback\(false\)/);
+    expect(main).toMatch(/--smoke/);
+    // No remote origins are loaded by the shell.
+    expect(main).not.toMatch(/loadURL\(\s*['"]https?:/);
+  });
+});

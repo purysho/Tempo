@@ -1,0 +1,30 @@
+# Dependencies and builds
+node_modules/
+dist/
+release/
+coverage/
+*.tsbuildinfo
+
+# Test evidence
+test-results/
+playwright-report/
+blob-report/
+
+# Local authoring/workspace files — never committed
+wrangler.jsonc
+freecode.jsonc
+*.log
+.dev.vars
+.env
+.env.*
+!.env.example
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Handoff archives are generated outside the source tree
+Tempo-source.zip
+*.zip

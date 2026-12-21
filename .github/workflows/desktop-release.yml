@@ -1,0 +1,220 @@
+name: Desktop release
+
+# workflow_dispatch builds candidate installers only and never publishes.
+# Pushing a tag vX.Y.Z that matches package.json builds, smoke-tests, checksums
+# and publishes one GitHub Release. Existing releases are never overwritten.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+jobs:
+  prepare:
+    name: Validate tag and version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      is_release: ${{ steps.meta.outputs.is_release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            if [[ "$TAG" != "v$VERSION" ]]; then
+              echo "Tag $TAG does not match package.json version v$VERSION. Bump package.json first." >&2
+              exit 1
+            fi
+            echo "is_release=true" >> "$GITHUB_OUTPUT"
+            echo "Release tag v$VERSION validated."
+          else
+            echo "is_release=false" >> "$GITHUB_OUTPUT"
+            echo "Manual candidate build for version $VERSION (no release will be published)."
+          fi
+
+  build:
+    name: Build ${{ matrix.label }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64 (NSIS installer)
+            os: windows-latest
+            artifact: tempo-windows-x64
+            build: npm run build:desktop && npx electron-builder --win nsis --x64 --publish never
+            smoke: ./release/win-unpacked/Tempo.exe --smoke
+          - label: macOS arm64 (DMG)
+            os: macos-15
+            artifact: tempo-macos-arm64
+            build: npm run build:desktop && npx electron-builder --mac dmg --arm64 --publish never
+            smoke: APP="$(find release -maxdepth 4 -path '*Tempo.app/Contents/MacOS/Tempo' | head -n 1)"; test -n "$APP"; "$APP" --smoke
+          - label: macOS x64 (DMG)
+            os: macos-15-intel
+            artifact: tempo-macos-x64
+            build: npm run build:desktop && npx electron-builder --mac dmg --x64 --publish never
+            smoke: APP="$(find release -maxdepth 4 -path '*Tempo.app/Contents/MacOS/Tempo' | head -n 1)"; test -n "$APP"; "$APP" --smoke
+          - label: Linux x64 (AppImage + deb)
+            os: ubuntu-latest
+            artifact: tempo-linux-x64
+            build: npm run build:desktop && npx electron-builder --linux AppImage deb --x64 --publish never
+            smoke: xvfb-run --auto-servernum ./release/linux-unpacked/tempo --no-sandbox --smoke
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies (skip Electron download; electron-builder fetches its own runtime)
+        shell: bash
+        run: npm ci --no-audit --no-fund
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Generate icons and artwork
+        shell: bash
+        run: npm run generate:assets
+      - name: Build desktop app and installer
+        shell: bash
+        run: ${{ matrix.build }}
+      - name: Smoke-test the unpacked app
+        shell: bash
+        run: ${{ matrix.smoke }}
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            release/Tempo-*.exe
+            release/Tempo-*.dmg
+            release/Tempo-*.AppImage
+            release/Tempo-*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  checksums:
+    name: Generate and verify SHA256SUMS.txt
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tempo-*
+          path: artifacts
+          merge-multiple: true
+      - name: Assert the fixed asset contract, generate and verify checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd artifacts
+          EXPECTED=(
+            "Tempo-Windows-x64-Setup.exe"
+            "Tempo-macOS-arm64.dmg"
+            "Tempo-macOS-x64.dmg"
+            "Tempo-Linux-x64.AppImage"
+            "Tempo-Linux-x64.deb"
+          )
+          for f in "${EXPECTED[@]}"; do
+            test -s "$f" || { echo "Missing or empty expected asset: $f"; ls -la; exit 1; }
+          done
+          ACTUAL_COUNT="$(find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' | wc -l)"
+          if [[ "$ACTUAL_COUNT" -ne "${#EXPECTED[@]}" ]]; then
+            echo "Unexpected extra files in the artifact set:"; ls -la; exit 1
+          fi
+          sha256sum "${EXPECTED[@]}" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Upload verified release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: tempo-release-files
+          path: artifacts
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release (tags only)
+    if: needs.prepare.outputs.is_release == 'true'
+    needs: [prepare, checksums]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download verified release files
+        uses: actions/download-artifact@v4
+        with:
+          name: tempo-release-files
+          path: release-files
+      - name: Re-verify checksums and refuse overwrite
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd release-files
+          ls -la
+          sha256sum -c SHA256SUMS.txt
+          TAG="${GITHUB_REF#refs/tags/}"
+          if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "Release $TAG already exists. Refusing to overwrite it." >&2
+            exit 1
+          fi
+      - name: Create release with the five installers and SHA256SUMS.txt
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF#refs/tags/}"
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          cat > RELEASE_NOTES.md <<EOF
+          # Tempo ${TAG}
+
+          Less clock-watching. More teaching. This is the first public build of Tempo ${VERSION} for Windows, macOS and Linux, plus the installable web app.
+
+          ## Downloads
+
+          | Platform | File |
+          | --- | --- |
+          | Windows 10/11 (x64) | [Tempo-Windows-x64-Setup.exe](${BASE}/Tempo-Windows-x64-Setup.exe) |
+          | macOS 12+ (Apple silicon) | [Tempo-macOS-arm64.dmg](${BASE}/Tempo-macOS-arm64.dmg) |
+          | macOS 12+ (Intel) | [Tempo-macOS-x64.dmg](${BASE}/Tempo-macOS-x64.dmg) |
+          | Linux (x64, portable) | [Tempo-Linux-x64.AppImage](${BASE}/Tempo-Linux-x64.AppImage) |
+          | Linux Debian/Ubuntu (x64) | [Tempo-Linux-x64.deb](${BASE}/Tempo-Linux-x64.deb) |
+          | Checksums | [SHA256SUMS.txt](${BASE}/SHA256SUMS.txt) |
+
+          Web version: https://${GITHUB_REPOSITORY_OWNER}.github.io/Tempo/ (works offline once loaded and can be installed as an app from the browser).
+
+          ## First-run notes
+
+          - The installers are not code-signed. On Windows, choose **More info → Run anyway** if SmartScreen appears. On macOS, open the DMG, drag Tempo to Applications, then right-click **Open** the first time. On Linux, make the AppImage executable (or install the \`.deb\` with your package manager) and launch it from your applications menu.
+          - Every installer is built from the tagged commit on its own native runner. Verify downloads with \`sha256sum -c SHA256SUMS.txt\` (macOS: \`shasum -a 256 -c SHA256SUMS.txt\`).
+          - Tempo stores all lessons, templates, settings and history locally on your computer. There are no accounts, no analytics and no network requests.
+
+          ## Highlights
+
+          - Quick timers (30 seconds to 24 hours in count-up mode) and lesson sequences of up to 40 timed stages.
+          - A private teacher screen and a read-only projector window that never receives private notes.
+          - Manual or one-shot automatic stage advance, with pause/interrupt protection against sleep, hidden tabs and clock jumps.
+          - English (en-GB) and Simplified Chinese, light/dark/high-contrast themes, JSON backup and restore, print-friendly schedules and spreadsheet-safe CSV history.
+          EOF
+          gh release create "$TAG" release-files/* --repo "${GITHUB_REPOSITORY}" --verify-tag --title "Tempo ${TAG#v}" --notes-file RELEASE_NOTES.md

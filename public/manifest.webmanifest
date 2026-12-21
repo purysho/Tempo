@@ -1,0 +1,41 @@
+{
+  "name": "Tempo — classroom timer & lesson sequencer",
+  "short_name": "Tempo",
+  "description": "Less clock-watching. More teaching. Quick timers and timed lesson stages with a private teacher screen and a read-only projector.",
+  "id": "/Tempo/",
+  "start_url": "/Tempo/",
+  "scope": "/Tempo/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F7F5EF",
+  "theme_color": "#182C3B",
+  "categories": ["education", "productivity", "utilities"],
+  "lang": "en-GB",
+  "dir": "ltr",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

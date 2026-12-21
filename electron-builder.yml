@@ -1,0 +1,71 @@
+appId: com.purysho.tempo
+productName: Tempo
+copyright: Copyright © 2026 Oliver Mclennan (Purysho)
+directories:
+  output: release
+  buildResources: desktop-assets
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+  - "!**/*.map"
+asar: true
+npmRebuild: false
+publish: null
+artifactName: Tempo-${os}-${arch}.${ext}
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: desktop-assets/icon.png
+  artifactName: Tempo-Windows-${arch}-Setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Tempo
+  uninstallDisplayName: Tempo
+
+mac:
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+  category: public.app-category.education
+  icon: desktop-assets/icon.png
+  artifactName: Tempo-macOS-${arch}.${ext}
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  identity: null
+  minimumSystemVersion: "11.0"
+
+dmg:
+  title: Tempo ${version}
+  artifactName: Tempo-macOS-${arch}.${ext}
+
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+  icon: desktop-assets/icon.png
+  category: Education
+  synopsis: Classroom timer and lesson sequencer
+  description: Tempo is a calm classroom timer and lesson sequencer with a private teacher screen and a read-only projector. Works offline and keeps data on the device.
+  maintainer: Oliver Mclennan (Purysho) <purysho@users.noreply.github.com>
+  vendor: Purysho
+  artifactName: Tempo-Linux-${arch}.${ext}
+  desktop:
+    entry:
+      Name: Tempo
+      Comment: Classroom timer and lesson sequencer
+      Categories: Education;Utility;
