@@ -187,3 +187,8 @@ marketing/     hero image and launch copy
 ## Licence
 
 MIT © 2026 Oliver Mclennan (Purysho). See [LICENSE](LICENSE).
+
+<!-- purysho-education-collection -->
+## Purysho education collection
+
+Explore the [classroom tool catalogue](https://purysho.github.io/#tools) and [developer portfolio](https://github.com/purysho). Consult this repository's licence, release notes and limitations before deployment.
