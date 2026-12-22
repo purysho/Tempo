@@ -77,6 +77,7 @@ If Developer ID / EV certificates are added later, store them only in GitHub Act
 - **A platform build fails:** fix on `main`; delete the tag (`git push origin :refs/tags/vX.Y.Z`), then re-tag the fixed commit. The publish job never ran, so nothing needs cleaning up.
 - **Publish fails because the release exists:** investigate before deleting anything. Deleting a release is destructive and must be a deliberate manual decision.
 - **Checksums fail:** re-run the workflow after fixing the build; do not edit `SHA256SUMS.txt` by hand.
+- **A build job shows “cancelled” with no steps:** the annotation says the job was not acquired by a hosted runner after multiple attempts. GitHub had no free machine of that type (most often `macos-15` arm64) within its 15-minute queue window; nothing ran, so it is not a code problem. Open the run and choose **Re-run failed jobs** — the platforms that already passed keep their artifacts and are not rebuilt; in a cancelled job that never started, the remaining build runs next, followed by the checksum job and (for a tag) the publish job. If the same runner label is repeatedly unavailable, wait and re-run later; switching the matrix entry to another arm64 label (for example `macos-14`) is the fallback.
 
 ## Verifying the web deployment
 

@@ -32,6 +32,7 @@ First public version. "Less clock-watching. More teaching."
 ### Fixed
 
 - **Desktop smoke test:** the release workflow's `--smoke` check waited for an `<h1>` on the home screen, which had none, so every platform failed at the shell check before starting a timer. The home view now has a screen-reader page heading (`Tempo — Less clock-watching. More teaching.`), the smoke check waits for the app shell instead of an `<h1>`, and the controls card's end button reads **End chain** during a clock chain.
+- **README hero banner:** `npm run generate:assets` now measures the rendered headline, stage line and “Private teacher note” pill with the fonts installed on the machine and sizes them to fit. Previously the headline used one fixed size that only fitted Georgia, so when rendered with the wider Linux fallback font it ran under the clock panel and the note label spilled out of its pill. A unit test now checks that the banner keeps a clear gutter before the panel and that the pill always encloses its label.
 
 ### Known limitations
 

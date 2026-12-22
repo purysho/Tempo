@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import sharp from 'sharp';
 import { AudioEngine, DEFAULT_SOUND, SOUND_CUES, SOUND_IDS, isSoundId } from '../src/audio/audio';
 import { DiscontinuityDetector } from '../src/clock/clock';
 import {
@@ -694,6 +695,61 @@ describe('README screenshots', () => {
     expect(script).toMatch(/type: 'jpeg'/);
     const named = [...script.matchAll(/shoot\([a-zA-Z]+, '(\d\d-[a-z0-9-]+)'\)/g)].map((match) => match[1]);
     for (const name of named) expect(readme).toContain(`docs/screenshots/${name}.jpg`);
+  });
+});
+
+describe('marketing hero', () => {
+  it('keeps the headline clear of the clock panel and the note text inside its pill', async () => {
+    // The hero is rendered from SVG on whichever machine runs generate:assets,
+    // so the fallback font decides the text width. These checks guard the
+    // measured layout against a headline that runs under the clock panel.
+    const { data, info } = await sharp(path.join(ROOT, 'marketing', 'hero.png')).raw().toBuffer({ resolveWithObject: true });
+    expect(info.width).toBe(1600);
+    expect(info.height).toBe(900);
+    const rgb = (x: number, y: number): [number, number, number] => {
+      const i = (y * info.width + x) * info.channels;
+      return [data[i], data[i + 1], data[i + 2]];
+    };
+    const lum = (x: number, y: number): number => {
+      const [r, g, b] = rgb(x, y);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+
+    // Gutter between the text column and the clock panel (panel starts at x = 960) stays plain background.
+    let gutterInk = 0;
+    for (let y = 200; y < 480; y += 1) {
+      for (let x = 904; x < 956; x += 1) if (lum(x, y) < 140) gutterInk += 1;
+    }
+    expect(gutterInk, 'headline ink in the gutter before the clock panel').toBe(0);
+
+    // The headline is still large in the left column (guards against shrinking it to nothing).
+    let headlineInk = 0;
+    for (let y = 250; y < 340; y += 1) {
+      for (let x = 96; x < 880; x += 4) if (lum(x, y) < 100) headlineInk += 1;
+    }
+    expect(headlineInk, 'headline ink in the left column').toBeGreaterThan(400);
+
+    // Every row of the "PRIVATE TEACHER NOTE" text (inside the pill's band) has pill background
+    // (warm dark) 6 px to the left and right of the text; the clock panel behind it is cool dark.
+    let textRows = 0;
+    for (let y = 726; y < 766; y += 1) {
+      let min = 1600;
+      let max = -1;
+      // Stay inside the panel (it begins at x = 960) so the paper margin beside its edge is never read as ink.
+      for (let x = 1004; x < 1460; x += 1) {
+        if (lum(x, y) > 170) {
+          min = Math.min(min, x);
+          max = Math.max(max, x);
+        }
+      }
+      if (max < 0) continue;
+      textRows += 1;
+      for (const probe of [min - 6, max + 6]) {
+        const [r, , b] = rgb(probe, y);
+        expect(r - b, `pill background at (${probe}, ${y})`).toBeGreaterThan(8);
+      }
+    }
+    expect(textRows, 'rows containing the note label').toBeGreaterThan(10);
   });
 });
 
