@@ -532,6 +532,32 @@ a { color: var(--teal); }
 .quick-fields { min-width: 0; }
 .target-row { margin-top: 10px; }
 .quick-card .duration-fields { margin-top: 0; }
+.quick-name { margin-top: 0; }
+
+/* ---------- Clock chain builder ---------- */
+.chain-card { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; border-top: 4px solid var(--amber); }
+.chain-card .panel-head { margin-bottom: 0; }
+.chain-total { font-weight: 700; font-size: 0.92rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chain-name { margin-top: 0; }
+.chain-list { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.chain-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-soft);
+}
+.chain-row .stage-num { align-self: center; }
+.chain-label { flex: 1 1 190px; margin-top: 0; }
+.chain-time { flex: 0 1 auto; margin-top: 0; flex-wrap: nowrap; gap: 8px; }
+.chain-time .field.inline { flex: 0 1 88px; }
+.chain-remove { align-self: flex-end; padding: 0 10px; font-size: 1.3rem; line-height: 1; }
+.chain-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.chain-actions .button.primary { flex: 1 1 200px; }
+.chain-card .hint { margin-top: 0; }
 
 .pledge-card {
   position: relative;
@@ -856,6 +882,41 @@ a { color: var(--teal); }
 .edit-stage .button.primary { margin-top: 14px; width: 100%; }
 .sound-card { padding-bottom: 14px; }
 
+/* ---------- Full-screen run view ---------- */
+.fullscreen-button { display: inline-flex; align-items: center; gap: 8px; }
+.fullscreen-icon { flex: none; }
+.fullscreen-note { margin: 0; }
+
+/* In full screen the timer fills the display and the private note is hidden,
+   because the full-screen timer is treated as a class display. */
+html:fullscreen .app-header,
+html:fullscreen .app-footer,
+html:fullscreen .skip-link { display: none !important; }
+html:fullscreen body { background-attachment: scroll; }
+html:fullscreen .app-main { max-width: none; padding: 0; display: flex; flex-direction: column; }
+.run-view.run-fullscreen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(10px, 1.6vh, 18px);
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: clamp(12px, 2.2vh, 26px) clamp(14px, 3vw, 40px);
+  overflow-y: auto;
+}
+.run-fullscreen .run-back { display: none; }
+.run-fullscreen .run-header { margin-bottom: 0; }
+.run-fullscreen .notice-stack:empty { display: none; }
+.run-fullscreen .run-grid { flex: 1; align-items: stretch; gap: clamp(14px, 2vw, 26px); }
+.run-fullscreen .clock-panel { justify-content: center; height: 100%; }
+.run-fullscreen .dial-wrap { width: min(38vh, 40vw, 420px); }
+.run-fullscreen .clock-value { font-size: clamp(3.4rem, 12vh, 8.4rem); }
+.run-fullscreen .clock-value.clock-medium { font-size: clamp(3rem, 10vh, 7rem); }
+.run-fullscreen .clock-value.clock-long { font-size: clamp(2.6rem, 8vh, 5.8rem); }
+.run-fullscreen .stage-title { font-size: clamp(1.5rem, 3.4vh, 2.4rem); max-width: 36ch; }
+.run-fullscreen .stage-instructions { font-size: clamp(1.05rem, 2.4vh, 1.6rem); max-width: 48ch; }
+.run-fullscreen .private-card { display: none; }
+
 /* ---------- Summary ---------- */
 .summary-view .run-header { margin-bottom: 18px; }
 .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
@@ -1119,6 +1180,11 @@ kbd {
   .pledge-card { min-height: 0; }
   .clock-panel { order: -1; }
   .run-side { order: 1; }
+  .run-fullscreen .run-grid { grid-template-columns: minmax(0, 1fr); }
+  .run-fullscreen .dial-wrap { width: min(300px, 70vw); }
+  .run-fullscreen .clock-value { font-size: clamp(3.4rem, 17vw, 5.4rem); }
+  .run-fullscreen .clock-value.clock-medium { font-size: clamp(2.9rem, 14vw, 4.6rem); }
+  .run-fullscreen .clock-value.clock-long { font-size: clamp(2.4rem, 11.5vw, 3.8rem); }
 }
 
 @media (max-width: 640px) {

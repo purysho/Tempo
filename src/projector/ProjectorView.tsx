@@ -157,7 +157,7 @@ export function ProjectorView() {
   const clock = snapshot ? formatClock(displayMs, snapshot.mode) : '00:00';
   const isExpired = Boolean(snapshot && (snapshot.expiry || (snapshot.status === 'running' && snapshot.mode === 'countdown' && displayMs <= 0)));
   const scale = snapshot ? 1 + snapshot.textScale * 0.12 : 1;
-  const title = snapshot ? (snapshot.quick ? '' : snapshot.title) : '';
+  const title = snapshot ? snapshot.title : '';
   const modeLabel = snapshot?.quick ? (snapshot.mode === 'countUp' ? t('modeCountUp') : t('quickLabel')) : '';
 
   return (
@@ -171,7 +171,7 @@ export function ProjectorView() {
         <header className="projector-top">
           <p className="projector-title">{snapshot ? (title || modeLabel || t('appName')) : t('appName')}</p>
           {snapshot && !snapshot.quick ? (
-            <p className="projector-stage">{t('stageOf', { n: snapshot.stageIndex + 1, total: snapshot.stageCount })}</p>
+            <p className="projector-stage">{t(snapshot.chain ? 'clockOf' : 'stageOf', { n: snapshot.stageIndex + 1, total: snapshot.stageCount })}</p>
           ) : null}
         </header>
 
@@ -203,7 +203,7 @@ export function ProjectorView() {
                 {snapshot.showNextTitle && snapshot.nextTitle ? (
                   <p>{t('projectorNext')}: <strong>{snapshot.nextTitle}</strong></p>
                 ) : null}
-                {snapshot.showNextTitle && !snapshot.nextTitle && !snapshot.quick ? <p>{t('finalStage')}</p> : null}
+                {snapshot.showNextTitle && !snapshot.nextTitle && !snapshot.quick ? <p>{t(snapshot.chain ? 'finalClock' : 'finalStage')}</p> : null}
               </div>
             </footer>
           </>

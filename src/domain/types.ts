@@ -4,6 +4,7 @@ export const LIMITS = {
   sequenceMaxStages: 40,
   sequenceTotalMaxMs: 43_200_000,
   quickMaxMs: 86_400_000,
+  chainMaxClocks: 12,
   titleMax: 100,
   instructionsMax: 500,
   noteMax: 500,
@@ -142,6 +143,14 @@ export interface Run {
   undoStack: UndoEntry[];
   sourceTemplateId: string | null;
   quick: boolean;
+  /** True for a clock chain: labelled countdown clocks that hand over automatically. */
+  chain: boolean;
+}
+
+/** One clock in a chain. Labels are optional; duration is 1 s – 120 min. */
+export interface ChainClock {
+  label: string;
+  durationMs: number;
 }
 
 export interface TimeSample {

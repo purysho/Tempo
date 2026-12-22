@@ -158,6 +158,7 @@ export function Editor(props: EditorProps) {
   const canApply = Boolean(
     activeRun
     && !activeRun.quick
+    && !activeRun.chain
     && (activeRun.status === 'running' || activeRun.status === 'paused' || activeRun.status === 'ready')
     && activeRun.sourceTemplateId === draft.id,
   );

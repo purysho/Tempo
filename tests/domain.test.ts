@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, createQuickRun, createRunFromTemplate, restoreRun } from '../src/domain/reducer';
+import { applyAction, cleanLabel, createChainRun, createQuickRun, createRunFromTemplate, restoreRun } from '../src/domain/reducer';
 import { getDemoTemplates, ORAL_TEMPLATE_ID, REVISION_TEMPLATE_ID } from '../src/domain/samples';
-import { DEFAULT_SETTINGS, makeStage, totalDurationMs, validateTemplate } from '../src/domain/template';
+import { DEFAULT_SETTINGS, makeStage, totalDurationMs, validateChainClocks, validateTemplate } from '../src/domain/template';
 import { formatClock, projectRun, summaryFromRun } from '../src/domain/timing';
-import { LIMITS, type DomainEffect, type Run, type RunEvent, type Stage, type Template } from '../src/domain/types';
+import { LIMITS, type ChainClock, type DomainEffect, type Run, type RunEvent, type Stage, type Template } from '../src/domain/types';
 import { validateRunLog } from '../src/domain/validator';
 
 class FakeClock {
@@ -797,5 +797,189 @@ describe('independent validator and deterministic property traces', () => {
       expect(result.computed.completed).toBe(true);
       expect(result.computed.plannedTotalMs).toBe(h.run.templateSnapshot.stages.reduce((sum, stage) => sum + stage.durationMs, 0));
     }
+  });
+});
+
+describe('timer labels and clock chains', () => {
+  function chainHarness(clocks: ChainClock[], title = '') {
+    const clock = new FakeClock();
+    let run = createChainRun(clocks, clock.sample(), title);
+    const events: RunEvent[] = [];
+    const effects: DomainEffect[] = [];
+    const dispatch = (action: Parameters<typeof applyAction>[1]) => {
+      const result = applyAction(run, action);
+      run = result.run;
+      events.push(...result.events.map((event, index) => ({ ...event, seq: events.length + index + 1 })));
+      effects.push(...result.effects);
+      return result;
+    };
+    return { clock, get run() { return run; }, events, effects, dispatch };
+  }
+
+  it('cleans labels by trimming and capping at the title limit in Unicode code points', () => {
+    expect(cleanLabel('  Warm-up  ')).toBe('Warm-up');
+    expect(cleanLabel('   ')).toBe('');
+    expect(cleanLabel('😀'.repeat(LIMITS.titleMax + 5))).toBe('😀'.repeat(LIMITS.titleMax));
+    expect(Array.from(cleanLabel('中'.repeat(LIMITS.titleMax + 2))).length).toBe(LIMITS.titleMax);
+  });
+
+  it('names a quick timer and carries the label into the run snapshot and summary', () => {
+    const at = { mono: 0, wall: 1_765_000_000_000 };
+    const named = createQuickRun(180_000, 'countdown', false, at, undefined, '  Reading sprint  ');
+    expect(named.quick).toBe(true);
+    expect(named.chain).toBe(false);
+    expect(named.templateSnapshot.title).toBe('Reading sprint');
+    expect(named.templateSnapshot.stages[0].title).toBe('Reading sprint');
+
+    const unnamed = createQuickRun(60_000, 'countdown', false, at);
+    expect(unnamed.templateSnapshot.title).toBe('');
+    expect(unnamed.quick).toBe(true);
+    expect(unnamed.chain).toBe(false);
+
+    const long = createQuickRun(60_000, 'countdown', false, at, undefined, 'x'.repeat(LIMITS.titleMax + 20));
+    expect(Array.from(long.templateSnapshot.title).length).toBe(LIMITS.titleMax);
+
+    let run = applyAction(named, { type: 'START', at: { mono: 10, wall: at.wall + 10 } }).run;
+    run = applyAction(run, { type: 'TICK', at: { mono: 180_010, wall: at.wall + 180_010 }, autoAdvanceAllowed: false }).run;
+    expect(run.status).toBe('expired');
+    run = applyAction(run, { type: 'NEXT', at: { mono: 180_020, wall: at.wall + 180_020 } }).run;
+    expect(run.status).toBe('complete');
+    expect(summaryFromRun(run).title).toBe('Reading sprint');
+    expect(summaryFromRun(run).quick).toBe(true);
+  });
+
+  it('builds a 3-5-10 minute chain that hands over with a sound at each expiry and stops at the last clock', () => {
+    const h = chainHarness([
+      { label: 'Warm-up', durationMs: 180_000 },
+      { label: 'Reading', durationMs: 300_000 },
+      { label: '', durationMs: 600_000 },
+    ], '  Morning routine  ');
+
+    expect(h.run.chain).toBe(true);
+    expect(h.run.quick).toBe(false);
+    expect(h.run.sourceTemplateId).toBeNull();
+    expect(h.run.templateSnapshot.title).toBe('Morning routine');
+    expect(h.run.templateSnapshot.stages.map((stage) => stage.title)).toEqual(['Warm-up', 'Reading', 'Clock 3']);
+    expect(h.run.templateSnapshot.stages.map((stage) => stage.durationMs)).toEqual([180_000, 300_000, 600_000]);
+    expect(h.run.settings.autoAdvance).toBe(true);
+    expect(h.run.settings.soundEnabled).toBe(true);
+    expect(h.run.settings.mode).toBe('countdown');
+    expect(h.run.settings.showNextTitle).toBe(true);
+    expect(h.run.settings.showInstructions).toBe(false);
+
+    h.dispatch({ type: 'START', at: h.clock.sample() });
+    h.clock.advance(180_000);
+    const first = h.dispatch({ type: 'TICK', at: h.clock.sample(), autoAdvanceAllowed: true });
+    expect(first.effects).toEqual([
+      { type: 'expired', attemptId: h.run.attempts[0].id, stageIndex: 0, autoAdvanced: true, final: false },
+      { type: 'stageChanged', stageIndex: 1, reason: 'auto' },
+    ]);
+    expect(h.run.status).toBe('running');
+    expect(h.run.stageIndex).toBe(1);
+    expect(h.run.remainingMs).toBe(300_000);
+
+    // A tick 1 ms later cannot skip the second clock: no cascade.
+    h.clock.advance(1);
+    expect(h.dispatch({ type: 'TICK', at: h.clock.sample(), autoAdvanceAllowed: true }).effects).toEqual([]);
+    expect(h.run.stageIndex).toBe(1);
+    expect(h.run.status).toBe('running');
+
+    // The second clock expires and the third starts.
+    h.clock.advance(299_999);
+    const second = h.dispatch({ type: 'TICK', at: h.clock.sample(), autoAdvanceAllowed: true });
+    expect(second.effects).toEqual([
+      { type: 'expired', attemptId: h.run.attempts[1].id, stageIndex: 1, autoAdvanced: true, final: false },
+      { type: 'stageChanged', stageIndex: 2, reason: 'auto' },
+    ]);
+    expect(h.run.status).toBe('running');
+    expect(h.run.stageIndex).toBe(2);
+    expect(h.run.remainingMs).toBe(600_000);
+
+    // The final clock expires: it stops at "Time's up" and never advances or completes on its own.
+    h.clock.advance(600_000);
+    const last = h.dispatch({ type: 'TICK', at: h.clock.sample(), autoAdvanceAllowed: true });
+    expect(last.effects).toEqual([
+      { type: 'expired', attemptId: h.run.attempts[2].id, stageIndex: 2, autoAdvanced: false, final: true },
+    ]);
+    expect(h.run.status).toBe('expired');
+    expect(h.run.stageIndex).toBe(2);
+    expect(h.run.remainingMs).toBe(0);
+    h.clock.advance(30_000);
+    expect(h.dispatch({ type: 'TICK', at: h.clock.sample(), autoAdvanceAllowed: true }).effects).toEqual([]);
+    expect(h.run.status).toBe('expired');
+
+    // Next (or End) finishes the chain.
+    const done = h.dispatch({ type: 'NEXT', at: h.clock.sample() });
+    expect(done.effects).toEqual([{ type: 'completed', stageIndex: 2 }]);
+    expect(h.run.status).toBe('complete');
+    // Every clock ran its full time, so each attempt keeps the "expired" outcome.
+    expect(h.run.attempts.map((attempt) => attempt.outcome)).toEqual(['expired', 'expired', 'expired']);
+    expect(h.run.attempts.every((attempt) => attempt.endedAtWallMs !== null && attempt.activeMs === attempt.plannedMs)).toBe(true);
+    expect(h.run.activeElapsedMs).toBe(1_080_000);
+
+    const checked = validateRunLog(h.run.templateSnapshot, h.events, {
+      requireComplete: true,
+      expectedTotalMs: 1_080_000,
+      autoAdvance: true,
+    });
+    expect(checked.errors).toEqual([]);
+    expect(summaryFromRun(h.run).title).toBe('Morning routine');
+    expect(summaryFromRun(h.run).quick).toBe(false);
+  });
+
+  it('does not hand over while auto-advance is disallowed, and a later visible tick does not re-arm it', () => {
+    const h = chainHarness([{ label: 'A', durationMs: 3_000 }, { label: 'B', durationMs: 5_000 }]);
+    h.dispatch({ type: 'START', at: h.clock.sample() });
+    h.clock.advance(3_000);
+    const blocked = h.dispatch({ type: 'TICK', at: h.clock.sample(), autoAdvanceAllowed: false });
+    expect(blocked.effects).toEqual([
+      { type: 'expired', attemptId: h.run.attempts[0].id, stageIndex: 0, autoAdvanced: false, final: false },
+    ]);
+    expect(h.run.status).toBe('expired');
+    expect(h.run.stageIndex).toBe(0);
+
+    // Visibility returns, but the clock already expired: the teacher must move on explicitly.
+    h.clock.advance(500);
+    expect(h.dispatch({ type: 'TICK', at: h.clock.sample(), autoAdvanceAllowed: true }).effects).toEqual([]);
+    expect(h.run.status).toBe('expired');
+    expect(h.run.stageIndex).toBe(0);
+
+    h.dispatch({ type: 'NEXT', at: h.clock.sample() });
+    expect(h.run.status).toBe('ready');
+    expect(h.run.stageIndex).toBe(1);
+    expect(h.run.remainingMs).toBe(5_000);
+  });
+
+  it('validates chain clocks and rejects empty, oversized or out-of-range chains', () => {
+    const at = { mono: 0, wall: 1_765_000_000_000 };
+    expect(validateChainClocks([
+      { label: '', durationMs: 1_000 },
+      { label: 'x'.repeat(LIMITS.titleMax), durationMs: 7_200_000 },
+    ])).toEqual([]);
+
+    expect(() => createChainRun([], at)).toThrow(RangeError);
+    expect(() => createChainRun(
+      Array.from({ length: LIMITS.chainMaxClocks + 1 }, () => ({ label: '', durationMs: 1_000 })),
+      at,
+    )).toThrow(RangeError);
+    expect(() => createChainRun([{ label: 'Zero', durationMs: 0 }], at)).toThrow(RangeError);
+    expect(() => createChainRun([{ label: 'Too long', durationMs: LIMITS.stageMaxMs + 1_000 }], at)).toThrow(RangeError);
+    expect(() => createChainRun([{ label: 'Fraction', durationMs: 1_500.5 }], at)).toThrow(RangeError);
+    expect(() => createChainRun([{ label: 'x'.repeat(LIMITS.titleMax + 1), durationMs: 1_000 }], at)).toThrow(RangeError);
+
+    const issues = validateChainClocks([{ label: 'x'.repeat(LIMITS.titleMax + 1), durationMs: 0 }]);
+    expect(issues.map((issue) => issue.code).sort()).toEqual(['duration', 'maxLength']);
+    expect(validateChainClocks([]).map((issue) => issue.code)).toEqual(['count']);
+
+    // Twelve clocks is the maximum and is accepted; default titles are filled in.
+    const maxChain = createChainRun(
+      Array.from({ length: LIMITS.chainMaxClocks }, () => ({ label: '', durationMs: 1_000 })),
+      at,
+    );
+    expect(maxChain.templateSnapshot.stages).toHaveLength(LIMITS.chainMaxClocks);
+    expect(maxChain.templateSnapshot.title).toBe('Clock chain');
+    expect(maxChain.templateSnapshot.stages[11].title).toBe('Clock 12');
+    expect(maxChain.templateSnapshot.stages[0].title).toBe('Clock 1');
+    expect(maxChain.chain).toBe(true);
   });
 });

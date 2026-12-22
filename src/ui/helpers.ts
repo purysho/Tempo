@@ -51,16 +51,42 @@ export function downloadText(filename: string, text: string, mime: string): void
   window.setTimeout(() => URL.revokeObjectURL(url), 5_000);
 }
 
+type WebkitDocument = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> | void };
+type WebkitElement = Element & { webkitRequestFullscreen?: () => Promise<void> | void };
+
+/** True when the document (or an element in it) is currently full screen, standard or WebKit-prefixed. */
+export function isFullscreenActive(): boolean {
+  if (typeof document === 'undefined') return false;
+  const doc = document as WebkitDocument;
+  return Boolean(doc.fullscreenElement ?? doc.webkitFullscreenElement);
+}
+
 export async function toggleFullscreen(target: Element = document.documentElement): Promise<boolean> {
+  const doc = document as WebkitDocument;
+  const element = target as WebkitElement;
   try {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen();
+    if (isFullscreenActive()) {
+      if (doc.exitFullscreen) await doc.exitFullscreen();
+      else await doc.webkitExitFullscreen?.();
       return false;
     }
-    await target.requestFullscreen();
+    if (element.requestFullscreen) await element.requestFullscreen();
+    else await element.webkitRequestFullscreen?.();
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Leave full screen if it is active; safe to call when it is not. */
+export async function exitFullscreenIfActive(): Promise<void> {
+  if (!isFullscreenActive()) return;
+  const doc = document as WebkitDocument;
+  try {
+    if (doc.exitFullscreen) await doc.exitFullscreen();
+    else await doc.webkitExitFullscreen?.();
+  } catch {
+    // Already left full screen (for example via Esc).
   }
 }
 

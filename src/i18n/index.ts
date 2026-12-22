@@ -1,3 +1,4 @@
+import type { SoundId } from '../audio/audio';
 import type { SupportedLocale } from '../domain/samples';
 import type { StageKind } from '../domain/types';
 
@@ -46,6 +47,22 @@ const EN = {
   countUpNoTarget: 'Counts up to 24 hours.',
   startQuick: 'Start quick timer',
   quickInvalid: 'Enter a valid duration between 1 second and {max}.',
+  quickNameLabel: 'Timer name (optional)',
+  quickNamePlaceholder: 'e.g. Silent reading',
+
+  // Clock chain
+  chainTitle: 'Clock chain',
+  chainSubtitle: 'Clocks that start one after another, with a sound at each hand-over.',
+  chainNameLabel: 'Chain name (optional)',
+  chainNamePlaceholder: 'e.g. Writing sprint',
+  chainClockN: 'Clock {n}',
+  chainClockLabel: 'Clock name',
+  chainAddClock: 'Add clock',
+  chainRemoveClock: 'Remove clock {n}',
+  chainStart: 'Start chain',
+  chainHint: 'When a clock ends, the alert sound plays and the next clock starts automatically. The last clock stops and waits at “Time’s up”.',
+  chainInvalid: 'Each clock must last between 1 second and 120 minutes, with at most {max} clocks.',
+  chainDefaultTitle: 'Clock chain',
 
   // Templates
   lessonsTitle: 'Lesson sequences',
@@ -139,6 +156,18 @@ const EN = {
   timeUpBanner: "Time's up — {title}",
   targetBanner: 'Target reached — keep going.',
   stageOf: 'Stage {n} of {total}',
+  clockOf: 'Clock {n} of {total}',
+  clockN: 'Clock {n}',
+  clockList: 'Clocks',
+  nextClock: 'Next clock',
+  finalClock: 'Last clock',
+  confirmNextClock: 'Skip the rest of this clock and start the next one now?',
+  endChain: 'End chain',
+  chainAdvanced: 'Next clock started.',
+  confirmEndChain: 'End this chain now? The run will be saved to History.',
+  fullscreenEnter: 'Full screen',
+  fullscreenExit: 'Exit full screen',
+  fullscreenPrivateHidden: 'Full screen is treated as a class display: private notes are hidden. Press F or Esc to exit.',
   totalElapsed: 'Elapsed {time}',
   autoAdvanced: 'Auto-advanced to the next stage.',
   leftOn: 'Left on {title}',
@@ -185,6 +214,7 @@ const EN = {
   summaryPlanned: 'Planned',
   summaryActual: 'Actual',
   summaryStages: 'Stages reached',
+  summaryClocks: 'Clocks reached',
   summarySkipped: 'Skipped',
   summaryExtended: 'Time added',
   summaryAttempts: 'Attempts',
@@ -192,6 +222,8 @@ const EN = {
   saveToHistory: 'Save to history',
   backToLessons: 'Back to lessons',
   quickAgain: 'Start another timer',
+  chainSummaryTitle: 'Clock chain summary',
+  chainAgain: 'Start another chain',
   completedAt: 'Finished {time}',
 
   // History / data
@@ -226,6 +258,8 @@ const EN = {
   soundMaster: 'Sound cues',
   volume: 'Volume',
   mute: 'Mute',
+  soundChoice: 'Alert sound',
+  soundChoiceHint: 'Used for every cue: time’s up, target reached, next stage and lesson complete. “Test sound” plays the sound you pick.',
   testSound: 'Test sound',
   soundTested: 'Played a test cue (if sound is on and not muted).',
   keepSummaries: 'Keep run summaries in History',
@@ -239,7 +273,7 @@ const EN = {
   shortcuts: 'Keyboard shortcuts',
   shortcutSpace: 'Space — start or pause',
   shortcutN: 'N — next stage (asks first while running)',
-  shortcutF: 'F — fullscreen',
+  shortcutF: 'F — full screen for the timer or projector',
   shortcutEsc: 'Esc — close dialog or exit fullscreen',
   desktopNote: 'Desktop app: data is stored locally and projector windows use a separate window on this computer.',
 
@@ -312,6 +346,21 @@ const ZH: Record<MessageKey, string> = {
   countUpNoTarget: '正计时至 24 小时。',
   startQuick: '开始快速计时',
   quickInvalid: '请输入 1 秒到 {max} 之间的有效时长。',
+  quickNameLabel: '计时名称（可选）',
+  quickNamePlaceholder: '例如：静默阅读',
+
+  chainTitle: '时钟链',
+  chainSubtitle: '多个时钟依次自动开始，每次交接时播放提示音。',
+  chainNameLabel: '时钟链名称（可选）',
+  chainNamePlaceholder: '例如：写作冲刺',
+  chainClockN: '第 {n} 个时钟',
+  chainClockLabel: '时钟名称',
+  chainAddClock: '添加时钟',
+  chainRemoveClock: '移除第 {n} 个时钟',
+  chainStart: '开始时钟链',
+  chainHint: '一个时钟结束时，会播放提示音并自动开始下一个时钟。最后一个时钟结束时会停下并显示“时间到”。',
+  chainInvalid: '每个时钟须在 1 秒到 120 分钟之间，最多 {max} 个时钟。',
+  chainDefaultTitle: '时钟链',
 
   lessonsTitle: '课程流程',
   lessonsSubtitle: '把课堂安排成若干计时环节，然后直接开始上课。',
@@ -402,6 +451,18 @@ const ZH: Record<MessageKey, string> = {
   timeUpBanner: '时间到 — {title}',
   targetBanner: '已到目标时间，继续计时。',
   stageOf: '第 {n} / {total} 环节',
+  clockOf: '第 {n} / {total} 个时钟',
+  clockN: '第 {n} 个时钟',
+  clockList: '时钟列表',
+  nextClock: '下一个时钟',
+  finalClock: '最后一个时钟',
+  confirmNextClock: '跳过本时钟剩余时间，立即开始下一个？',
+  endChain: '结束时钟链',
+  chainAdvanced: '下一个时钟已开始。',
+  confirmEndChain: '现在结束这条时钟链？本次记录会保存到历史。',
+  fullscreenEnter: '全屏',
+  fullscreenExit: '退出全屏',
+  fullscreenPrivateHidden: '全屏视为课堂展示：私人备注已隐藏。按 F 或 Esc 退出全屏。',
   totalElapsed: '已用时 {time}',
   autoAdvanced: '已自动进入下一环节。',
   leftOn: '停留在“{title}”',
@@ -446,6 +507,7 @@ const ZH: Record<MessageKey, string> = {
   summaryPlanned: '计划时长',
   summaryActual: '实际用时',
   summaryStages: '进行到的环节',
+  summaryClocks: '进行到的时钟',
   summarySkipped: '跳过',
   summaryExtended: '增加的时间',
   summaryAttempts: '尝试记录',
@@ -453,6 +515,8 @@ const ZH: Record<MessageKey, string> = {
   saveToHistory: '保存到历史',
   backToLessons: '返回课程列表',
   quickAgain: '再开始一个计时',
+  chainSummaryTitle: '时钟链小结',
+  chainAgain: '再开始一条时钟链',
   completedAt: '完成于 {time}',
 
   historyTitle: '历史记录',
@@ -485,6 +549,8 @@ const ZH: Record<MessageKey, string> = {
   soundMaster: '声音提示',
   volume: '音量',
   mute: '静音',
+  soundChoice: '提示音',
+  soundChoiceHint: '用于所有提示：时间到、到达目标、进入下一环节和课程结束。“测试声音”会播放你选择的提示音。',
   testSound: '测试声音',
   soundTested: '已播放测试提示音（需开启声音且未静音）。',
   keepSummaries: '在历史中保留计时小结',
@@ -498,7 +564,7 @@ const ZH: Record<MessageKey, string> = {
   shortcuts: '键盘快捷键',
   shortcutSpace: '空格 — 开始或暂停',
   shortcutN: 'N — 下一环节（进行中会先确认）',
-  shortcutF: 'F — 全屏',
+  shortcutF: 'F — 计时器或投影全屏',
   shortcutEsc: 'Esc — 关闭对话框或退出全屏',
   desktopNote: '桌面版：数据保存在本机，投影使用本机上的独立窗口。',
 
@@ -578,6 +644,23 @@ export const STAGE_KIND_LABELS: Record<SupportedLocale, Record<StageKind, string
     review: '回顾',
     transition: '过渡',
     custom: '其他',
+  },
+};
+
+export const SOUND_LABELS: Record<SupportedLocale, Record<SoundId, string>> = {
+  'en-GB': {
+    chime: 'Chime (default)',
+    soft: 'Soft chimes',
+    bell: 'Bell',
+    wood: 'Woodblock',
+    beep: 'Beep',
+  },
+  'zh-Hans': {
+    chime: '钟声（默认）',
+    soft: '柔和钟声',
+    bell: '铃声',
+    wood: '木鱼声',
+    beep: '哔声',
   },
 };
 

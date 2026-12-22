@@ -64,8 +64,18 @@ Open https://purysho.github.io/Tempo/ in Chrome, Edge, Firefox or Safari. In Chr
 
 ### Quick timers
 - Presets for 30 seconds, 1, 2, 3, 5, 10 and 15 minutes, plus any custom length from 1 second to 120 minutes.
+- Optional **timer name** (for example “Silent reading”) shown on the teacher screen, the projector and in History.
 - Countdown (default) or count-up with an optional target cue. Count-up runs up to 24 hours.
 - `+30 s`, `+1 min`, `−30 s`, start, pause/resume, reset (asks first while a run is active) and end.
+
+### Clock chains
+- Chain 1–12 labelled countdown clocks (1 second to 120 minutes each) on the **Clock chain** card, for example a 3-minute warm-up, then 5 minutes of reading, then 10 minutes of writing.
+- When a clock ends, Tempo plays the alert sound and starts the next clock automatically (only while the page is visible and active, and while any projector stays connected). The last clock stops and waits at **Time's up**.
+- While a chain runs, the teacher screen and projector show the chain name, each clock's name (**Clock 2 of 3**) and the next clock. Chains are saved to History like any other run.
+
+### Full-screen timer
+- Every quick timer, clock chain and lesson has a **Full screen** button in the run header (or press **F**); **Esc** or the button exits. Full screen fills the display with the clock, dial, stage name and instructions, and hides the site navigation.
+- Full screen is treated as a class display, so **private teacher notes are hidden** while it is on. **Settings → General → Text size** still scales the clock.
 
 ### Lesson sequences
 - Build 1–40 timed stages (1 second to 2 hours each, 12 hours in total) with a title, instructions for the class, a **private teacher note** and a stage kind (warm-up, instruction, individual, pair, group, review, transition, custom).
@@ -92,9 +102,10 @@ Open https://purysho.github.io/Tempo/ in Chrome, Edge, Firefox or Safari. In Chr
 
 ### Sound, themes, language and accessibility
 - Audio cues are **off by default**. All sounds are synthesised with the Web Audio API after a user gesture (no audio files, no network), with volume, mute and a **Test sound** button. A visual cue always accompanies sound. Reduced-motion preferences are respected.
+- **Five selectable alert sounds** in **Settings → Sound**: Chime (default), Soft chimes, Bell, Woodblock and Beep — for classes that dislike beeping or ringing. The chosen sound is used for every cue (time's up, target reached, next stage, complete) and is remembered on this device.
 - Light, dark and high-contrast themes; a text-size slider and a projector text-size control; preview warnings when a title or instructions are likely to be clipped.
 - Designed to WCAG 2.2 AA: semantic landmarks, visible focus, 44 px touch targets, keyboard shortcuts that are ignored while typing or in dialogs, screen-reader announcements for expiry, and no colour-only status.
-- Shortcuts: **Space** start/pause, **N** next (asks for confirmation while running), **F** fullscreen on the projector, **Esc** closes dialogs/exits fullscreen. All shortcuts are ignored inside text fields and when focus is in a repeated control.
+- Shortcuts: **Space** start/pause, **N** next (asks for confirmation while running), **F** full screen for the timer or projector, **Esc** closes dialogs/exits full screen. All shortcuts are ignored inside text fields and when focus is in a repeated control.
 - Full English (en-GB) and Simplified Chinese (zh-Hans) interface, demo lessons, validation messages, time units and accessibility labels. System fonts only; no web fonts or third-party scripts.
 
 ### Data you own

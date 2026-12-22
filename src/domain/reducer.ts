@@ -3,6 +3,7 @@ import {
   type Adjustment,
   type Attempt,
   type AttemptOutcome,
+  type ChainClock,
   type DomainEffect,
   type InterruptionReason,
   type Reduction,
@@ -17,7 +18,7 @@ import {
   type TimeSample,
   type UndoEntry,
 } from './types';
-import { cloneTemplate, effectivePlannedMs, snapshotOf, totalDurationMs, validateStage } from './template';
+import { cloneTemplate, effectivePlannedMs, snapshotOf, totalDurationMs, validateChainClocks, validateStage } from './template';
 import { activeAttemptIndex, formatClock, MAX_COUNT_UP_MS, projectRun, type RunView } from './timing';
 
 interface EventFields {
@@ -31,6 +32,11 @@ interface EventFields {
   attemptElapsedMs?: number;
   activeElapsedMs?: number;
   statusAfter?: RunStatus;
+}
+
+/** Trim a clock label and cap it at the title limit (Unicode code points). */
+export function cleanLabel(value: string): string {
+  return Array.from(String(value ?? '').trim()).slice(0, LIMITS.titleMax).join('');
 }
 
 function newId(): string {
@@ -122,6 +128,7 @@ export function createRunFromTemplate(template: Template, at: TimeSample, id = n
     undoStack: [],
     sourceTemplateId: template.id,
     quick: false,
+    chain: false,
   };
 }
 
@@ -131,15 +138,17 @@ export function createQuickRun(
   targetCue: boolean,
   at: TimeSample,
   id = newId(),
+  label = '',
 ): Run {
   const effectiveDuration = mode === 'countUp' && !targetCue ? MAX_COUNT_UP_MS : durationMs;
+  const name = cleanLabel(label);
   const quickTemplate: Template = {
     id,
-    title: '',
+    title: name,
     stages: [
       {
         id: newId(),
-        title: '',
+        title: name,
         instructions: '',
         privateNote: '',
         durationMs: effectiveDuration,
@@ -162,7 +171,50 @@ export function createQuickRun(
     updatedAt: at.wall,
   };
   const run = createRunFromTemplate(quickTemplate, at, id);
-  return { ...run, sourceTemplateId: null, quick: true };
+  return { ...run, sourceTemplateId: null, quick: true, chain: false };
+}
+
+/**
+ * A chain is a run of labelled countdown clocks. It reuses the lesson engine
+ * with auto-advance and sound switched on: when a clock expires the next one
+ * starts immediately (only while the page is visible and any projector is
+ * connected), and the final clock stops and waits at "Time's up".
+ */
+export function createChainRun(
+  clocks: readonly ChainClock[],
+  at: TimeSample,
+  title = '',
+  id = newId(),
+): Run {
+  if (validateChainClocks(clocks).length > 0) throw new RangeError('Invalid clock chain.');
+  const chainTemplate: Template = {
+    id,
+    title: cleanLabel(title) || 'Clock chain',
+    stages: clocks.map((clock, index) => ({
+      id: newId(),
+      title: cleanLabel(clock.label) || `Clock ${index + 1}`,
+      instructions: '',
+      privateNote: '',
+      durationMs: clock.durationMs,
+      kind: 'custom' as const,
+    })),
+    settings: {
+      autoAdvance: true,
+      mode: 'countdown',
+      targetCue: false,
+      soundEnabled: true,
+      showTimer: true,
+      showInstructions: false,
+      showNextTitle: true,
+      highContrast: false,
+      textScale: 0,
+    },
+    builtin: false,
+    createdAt: at.wall,
+    updatedAt: at.wall,
+  };
+  const run = createRunFromTemplate(chainTemplate, at, id);
+  return { ...run, sourceTemplateId: null, quick: false, chain: true };
 }
 
 /**

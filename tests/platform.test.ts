@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { AudioEngine, DEFAULT_SOUND, SOUND_CUES, SOUND_IDS, isSoundId } from '../src/audio/audio';
 import { DiscontinuityDetector } from '../src/clock/clock';
 import {
   applyImport,
@@ -13,16 +14,16 @@ import {
   serializeBackup,
   summariesToCsv,
 } from '../src/domain/export';
-import { applyAction, createQuickRun, createRunFromTemplate } from '../src/domain/reducer';
+import { applyAction, createChainRun, createQuickRun, createRunFromTemplate } from '../src/domain/reducer';
 import { DEMO_IDS, getDemoTemplates, type SupportedLocale } from '../src/domain/samples';
 import { DEFAULT_SETTINGS, makeStage } from '../src/domain/template';
 import { summaryFromRun } from '../src/domain/timing';
 import { LIMITS, type Run, type Stage, type Template } from '../src/domain/types';
-import { createTranslator, formatClockWords, LOCALES, messagesFor } from '../src/i18n';
+import { createTranslator, formatClockWords, LOCALES, messagesFor, SOUND_LABELS } from '../src/i18n';
 import { createProjectorSnapshot, isValidProjectorSnapshot, PROJECTOR_CHANNEL, ProjectorReceiver, randomProjectorToken, type ProjectorSnapshot } from '../src/projector/protocol';
 import { ActiveRunExistsError, MemoryBackend, StorageConflictError, StorageLimitError } from '../src/storage/backend';
 import { IndexedDbBackend } from '../src/storage/indexeddb';
-import { TempoRepository } from '../src/storage/repository';
+import { STORAGE_KEYS, TempoRepository } from '../src/storage/repository';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -693,5 +694,115 @@ describe('README screenshots', () => {
     expect(script).toMatch(/type: 'jpeg'/);
     const named = [...script.matchAll(/shoot\([a-zA-Z]+, '(\d\d-[a-z0-9-]+)'\)/g)].map((match) => match[1]);
     for (const name of named) expect(readme).toContain(`docs/screenshots/${name}.jpg`);
+  });
+});
+
+describe('sounds, timer labels and clock-chain snapshots', () => {
+  const ALL_CUES = ['expired', 'target', 'stage', 'complete'] as const;
+
+  it('offers five distinct sounds, each with a synthesised bank for every cue', () => {
+    expect([...SOUND_IDS]).toEqual(['chime', 'soft', 'bell', 'wood', 'beep']);
+    expect(new Set(SOUND_IDS).size).toBe(SOUND_IDS.length);
+    expect(DEFAULT_SOUND).toBe('chime');
+    for (const id of SOUND_IDS) {
+      expect(isSoundId(id), id).toBe(true);
+      expect(SOUND_LABELS['en-GB'][id]?.trim().length, `en-GB ${id}`).toBeGreaterThan(0);
+      expect(SOUND_LABELS['zh-Hans'][id]?.trim().length, `zh-Hans ${id}`).toBeGreaterThan(0);
+      expect(Object.keys(SOUND_CUES[id]).sort()).toEqual([...ALL_CUES].sort());
+      for (const cue of ALL_CUES) {
+        const steps = SOUND_CUES[id][cue];
+        expect(steps.length, `${id}.${cue}`).toBeGreaterThan(0);
+        for (const step of steps) {
+          expect(step.frequency, `${id}.${cue} frequency`).toBeGreaterThan(0);
+          expect(step.durationMs, `${id}.${cue} duration`).toBeGreaterThan(0);
+          expect(step.startMs, `${id}.${cue} start`).toBeGreaterThanOrEqual(0);
+          expect(step.gain, `${id}.${cue} gain`).toBeGreaterThan(0);
+          expect(step.gain, `${id}.${cue} gain`).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+    for (const bad of ['', 'bell2', 'Chime', null, undefined, 7, {}]) expect(isSoundId(bad)).toBe(false);
+    // The default chime keeps the original three-note expiry cue, and each sound is a different voice.
+    expect(SOUND_CUES.chime.expired.map((step) => step.frequency)).toEqual([880, 880, 1174.66]);
+    expect(new Set(SOUND_IDS.map((id) => JSON.stringify(SOUND_CUES[id].expired))).size).toBe(SOUND_IDS.length);
+    expect(new Set(SOUND_IDS.map((id) => JSON.stringify(SOUND_CUES[id].complete))).size).toBe(SOUND_IDS.length);
+  });
+
+  it('selects the chosen sound, falls back to the chime for unknown ids, and fails silently without audio', () => {
+    const engine = new AudioEngine();
+    expect(engine.currentSound).toBe('chime');
+    engine.setSound('soft');
+    expect(engine.currentSound).toBe('soft');
+    engine.setSound('wood');
+    expect(engine.currentSound).toBe('wood');
+    engine.setSound('not-a-sound' as never);
+    expect(engine.currentSound).toBe('chime');
+    // No AudioContext exists in the test runtime: cues fail quietly instead of throwing.
+    expect(engine.play('expired')).toBe(false);
+    expect(engine.test()).toBe(false);
+    engine.setMuted(true);
+    expect(engine.play('expired', 'bell')).toBe(false);
+    engine.setMuted(false);
+    engine.setVolume(0);
+    expect(engine.play('expired', 'bell')).toBe(false);
+    engine.setVolume(0.5);
+    expect(engine.play('expired', 'unknown' as never)).toBe(false);
+  });
+
+  it('remembers the chosen sound as a preference', async () => {
+    const repo = new TempoRepository(new MemoryBackend());
+    expect(STORAGE_KEYS.sound).toBe('tempo.sound');
+    expect(await repo.getMeta<string>(STORAGE_KEYS.sound)).toBeUndefined();
+    await repo.setMeta(STORAGE_KEYS.sound, 'bell');
+    expect(await repo.getMeta<string>(STORAGE_KEYS.sound)).toBe('bell');
+    await repo.setMeta(STORAGE_KEYS.sound, 'wood');
+    expect(await repo.getMeta<string>(STORAGE_KEYS.sound)).toBe('wood');
+  });
+
+  it('puts timer labels and chain titles in projector snapshots without exposing private notes', () => {
+    const SECRET = 'PRIVATE-CHAIN-NOTE';
+    const quick = createQuickRun(120_000, 'countdown', false, { mono: 0, wall: 1_000 }, undefined, '  Spelling test  ');
+    const quickSnap = createProjectorSnapshot(quick, 1, 1_000);
+    expect(quickSnap.title).toBe('Spelling test');
+    expect(quickSnap.quick).toBe(true);
+    expect(quickSnap.chain).toBe(false);
+    expect(isValidProjectorSnapshot(quickSnap)).toBe(true);
+
+    const chain = createChainRun([
+      { label: 'Warm-up', durationMs: 180_000 },
+      { label: 'Reading', durationMs: 300_000 },
+      { label: '', durationMs: 600_000 },
+    ], { mono: 0, wall: 1_000 }, 'Morning routine');
+    chain.templateSnapshot.stages[0].privateNote = SECRET;
+    const started = applyAction(chain, { type: 'START', at: { mono: 100, wall: 1_100 } }).run;
+    expect(started.quick).toBe(false);
+    expect(started.chain).toBe(true);
+    const chainSnap = createProjectorSnapshot(started, 1, 2_000);
+    expect(chainSnap.chain).toBe(true);
+    expect(chainSnap.quick).toBe(false);
+    expect(chainSnap.title).toBe('Warm-up');
+    expect(chainSnap.nextTitle).toBe('Reading');
+    expect(chainSnap.instructions).toBe('');
+    expect(isValidProjectorSnapshot(chainSnap)).toBe(true);
+    expect(JSON.stringify(chainSnap)).not.toContain(SECRET);
+
+    // Snapshot validation requires the chain flag to be a boolean and rejects unknown fields.
+    const missing = { ...chainSnap } as Record<string, unknown>;
+    delete missing.chain;
+    expect(isValidProjectorSnapshot(missing)).toBe(false);
+    expect(isValidProjectorSnapshot({ ...chainSnap, chain: 'yes' })).toBe(false);
+    expect(isValidProjectorSnapshot({ ...chainSnap, privateNote: SECRET })).toBe(false);
+
+    // On the last clock the snapshot carries its own (fallback) name and no next title.
+    let run = started;
+    const at = (mono: number) => ({ mono, wall: 1_000 + mono });
+    run = applyAction(run, { type: 'TICK', at: at(180_100), autoAdvanceAllowed: true }).run;
+    run = applyAction(run, { type: 'TICK', at: at(480_100), autoAdvanceAllowed: true }).run;
+    expect(run.stageIndex).toBe(2);
+    const lastSnap = createProjectorSnapshot(run, 2, 480_200);
+    expect(lastSnap.title).toBe('Clock 3');
+    expect(lastSnap.nextTitle).toBeNull();
+    expect(lastSnap.chain).toBe(true);
+    expect(isValidProjectorSnapshot(lastSnap)).toBe(true);
   });
 });

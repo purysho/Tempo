@@ -28,6 +28,8 @@ export interface ProjectorSnapshot {
   highContrast: boolean;
   textScale: number;
   quick: boolean;
+  /** True for a clock chain, so the projector can say "Clock 1 of 3" instead of "Stage 1 of 3". */
+  chain: boolean;
 }
 
 export type HostMessage =
@@ -63,7 +65,7 @@ function isSafeNumber(value: unknown, min: number, max: number): value is number
 const SNAPSHOT_KEYS = new Set([
   'seq', 'runId', 'revision', 'status', 'mode', 'stageIndex', 'stageCount', 'clock', 'displayMs',
   'remainingMs', 'activeElapsedMs', 'progress', 'title', 'instructions', 'nextTitle', 'expiry',
-  'targetReached', 'showTimer', 'showInstructions', 'showNextTitle', 'highContrast', 'textScale', 'quick',
+  'targetReached', 'showTimer', 'showInstructions', 'showNextTitle', 'highContrast', 'textScale', 'quick', 'chain',
 ]);
 
 const STATUSES = new Set(['ready', 'running', 'paused', 'expired', 'complete', 'interrupted']);
@@ -94,7 +96,7 @@ export function isValidProjectorSnapshot(value: unknown): value is ProjectorSnap
   if (!isString(snapshot.title, LIMITS.titleMax)) return false;
   if (!isString(snapshot.instructions, LIMITS.instructionsMax)) return false;
   if (!(snapshot.nextTitle === null || isString(snapshot.nextTitle, LIMITS.titleMax))) return false;
-  for (const key of ['expiry', 'targetReached', 'showTimer', 'showInstructions', 'showNextTitle', 'highContrast', 'quick'] as const) {
+  for (const key of ['expiry', 'targetReached', 'showTimer', 'showInstructions', 'showNextTitle', 'highContrast', 'quick', 'chain'] as const) {
     if (!isBool(snapshot[key])) return false;
   }
   if (!Number.isInteger(snapshot.textScale) || (snapshot.textScale as number) < 0 || (snapshot.textScale as number) > 4) return false;
@@ -124,7 +126,9 @@ export function createProjectorSnapshot(run: Run, seq: number, monoNow: number):
     remainingMs: view.remainingMs,
     activeElapsedMs: view.activeElapsedMs,
     progress: view.progress,
-    title: run.quick ? '' : stage.title,
+    // Quick timers carry their optional label in the stage title; private notes
+    // are never part of this snapshot.
+    title: stage.title,
     instructions: run.settings.showInstructions ? stage.instructions : '',
     nextTitle: run.settings.showNextTitle && nextStage ? nextStage.title : null,
     expiry: run.status === 'expired' || targetReached,
@@ -135,6 +139,7 @@ export function createProjectorSnapshot(run: Run, seq: number, monoNow: number):
     highContrast: run.settings.highContrast,
     textScale: run.settings.textScale,
     quick: run.quick,
+    chain: run.chain,
   };
 }
 

@@ -18,6 +18,8 @@ export const STORAGE_KEYS = {
   keepSummaries: 'tempo.keepSummaries',
   volume: 'tempo.volume',
   muted: 'tempo.muted',
+  sound: 'tempo.sound',
+  chainDraft: 'tempo.chainDraft',
   deviceId: 'tempo.deviceId',
   writerTab: 'tempo.writerTab',
   lastBackupAt: 'tempo.lastBackupAt',

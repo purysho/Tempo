@@ -29,6 +29,9 @@ export interface RunViewProps {
   storageError: string | null;
   storageConflict: boolean;
   autoAdvancedNotice: boolean;
+  /** True while the document is in full screen (F key or the Full screen button). */
+  fullscreen: boolean;
+  onToggleFullscreen: () => void;
 }
 
 const INTERRUPTION_KEYS: Record<InterruptionReason, 'interruptHidden' | 'interruptSuspension' | 'interruptClockJump' | 'interruptReload' | 'interruptProjector' | 'interruptStorage' | 'interruptManual'> = {
@@ -45,7 +48,7 @@ export function RunView(props: RunViewProps) {
   const {
     run, view, t, locale, dispatch, confirm, projectorStatus, onOpenProjector, onCloseProjector,
     onDismissProjector, onBackToLessons, onStartQuickAgain, summary, keepSummaries, onKeepSummariesChange,
-    flash, storageError, storageConflict, autoAdvancedNotice,
+    flash, storageError, storageConflict, autoAdvancedNotice, fullscreen, onToggleFullscreen,
   } = props;
   const [editOpen, setEditOpen] = useState(false);
   const flashRef = useRef<HTMLDivElement>(null);
@@ -59,6 +62,18 @@ export function RunView(props: RunViewProps) {
   const clockSize = clock.length > 6 ? 'clock-long' : clock.length > 5 ? 'clock-medium' : '';
   const at = (): TimeSample => ({ mono: performance.now(), wall: Date.now() });
 
+  // Labels: a quick timer uses its optional name; a chain uses each clock's
+  // name (or a localised fallback); a lesson keeps its template and stage names.
+  const isChain = run.chain;
+  const fallbackQuick = mode === 'countUp' ? t('countUpLabel') : t('quickLabel');
+  const quickName = run.templateSnapshot.title.trim() || fallbackQuick;
+  const clockNameOf = (item: Stage, index: number) => item.title.trim() || t('clockN', { n: index + 1 });
+  const stageTitleText = isChain ? clockNameOf(stage, run.stageIndex) : stage.title;
+  const heading = run.quick ? quickName : (run.templateSnapshot.title.trim() || t('appName'));
+  const currentTitle = run.quick ? quickName : stageTitleText;
+  const nextTitle = nextStage ? (isChain ? clockNameOf(nextStage, run.stageIndex + 1) : nextStage.title) : null;
+  const positionLabel = t(isChain ? 'clockOf' : 'stageOf', { n: run.stageIndex + 1, total: stages.length });
+
   // Move focus to the timer status when it changes so screen-reader users hear it.
   useEffect(() => {
     if (run.status === 'expired' || run.status === 'complete') flashRef.current?.focus({ preventScroll: true });
@@ -68,7 +83,7 @@ export function RunView(props: RunViewProps) {
     const perform = () => dispatch({ type: 'RESTART', at: at() });
     if (run.status === 'running' || view.attemptElapsedMs > 0) {
       confirm({
-        title: `${t('reset')} — ${stage.title}`,
+        title: `${t('reset')} — ${currentTitle}`,
         message: t('confirmReset'),
         confirmLabel: t('reset'),
         cancelLabel: t('cancel'),
@@ -82,7 +97,7 @@ export function RunView(props: RunViewProps) {
   const requestNext = (type: 'NEXT' | 'SKIP' | 'PREVIOUS') => {
     const perform = () => dispatch({ type, at: at() });
     if (type === 'NEXT' && run.status === 'running') {
-      confirm({ title: t('next'), message: t('confirmNext'), confirmLabel: t('finishEarly'), cancelLabel: t('cancel'), onConfirm: perform });
+      confirm({ title: isChain ? t('nextClock') : t('next'), message: isChain ? t('confirmNextClock') : t('confirmNext'), confirmLabel: t('finishEarly'), cancelLabel: t('cancel'), onConfirm: perform });
     } else if (type === 'PREVIOUS') {
       confirm({ title: t('previous'), message: t('confirmPrevious'), confirmLabel: t('previous'), cancelLabel: t('cancel'), onConfirm: perform });
     } else {
@@ -92,9 +107,9 @@ export function RunView(props: RunViewProps) {
 
   const requestEnd = () => {
     confirm({
-      title: t('endLesson'),
-      message: t('confirmEnd'),
-      confirmLabel: t('endLesson'),
+      title: isChain ? t('endChain') : t('endLesson'),
+      message: isChain ? t('confirmEndChain') : t('confirmEnd'),
+      confirmLabel: isChain ? t('endChain') : t('endLesson'),
       cancelLabel: t('cancel'),
       danger: true,
       onConfirm: () => dispatch({ type: 'END', at: at() }),
@@ -110,7 +125,9 @@ export function RunView(props: RunViewProps) {
     else if (run.status === 'paused' || run.status === 'interrupted') dispatch({ type: 'RESUME', at: sample });
     else if (run.status === 'ready' || run.status === 'expired') dispatch({ type: 'START', at: sample });
   };
-  const finalNextLabel = run.stageIndex >= stages.length - 1 ? t('endLesson') : t('next');
+  const finalNextLabel = run.stageIndex >= stages.length - 1
+    ? (isChain ? t('endChain') : t('endLesson'))
+    : (isChain ? t('nextClock') : t('next'));
 
   const bannerText = (() => {
     if (storageError) return t('storageError');
@@ -137,17 +154,26 @@ export function RunView(props: RunViewProps) {
   }
 
   return (
-    <section className="run-view" aria-label={run.quick ? t('quickLabel') : run.templateSnapshot.title}>
+    <section className={`run-view ${fullscreen ? 'run-fullscreen' : ''} ${isChain ? 'run-chain' : ''}`} aria-label={heading}>
       <header className="run-header">
-        <button type="button" className="button ghost" onClick={onBackToLessons}>
+        <button type="button" className="button ghost run-back" onClick={onBackToLessons}>
           <span aria-hidden="true">←</span> {t('backToLessons')}
         </button>
         <div className="run-heading">
-          <p className="eyebrow">{run.quick ? t('quickLabel') : t('stageOf', { n: run.stageIndex + 1, total: stages.length })}</p>
-          <h1>{run.quick ? (mode === 'countUp' ? t('countUpLabel') : t('quickLabel')) : run.templateSnapshot.title}</h1>
+          <p className="eyebrow">{isChain ? positionLabel : run.quick ? t('quickLabel') : positionLabel}</p>
+          <h1>{heading}</h1>
         </div>
         <div className="run-header-tools">
           <span className={`status-pill status-${run.status}`}>{statusLabel}</span>
+          <button
+            type="button"
+            className="button secondary fullscreen-button"
+            onClick={onToggleFullscreen}
+            aria-pressed={fullscreen}
+            title={`${t(fullscreen ? 'fullscreenExit' : 'fullscreenEnter')} (F)`}
+          >
+            <FullscreenIcon active={fullscreen} /> {t(fullscreen ? 'fullscreenExit' : 'fullscreenEnter')}
+          </button>
           {projectorStatus.mode === 'off' ? (
             <button type="button" className="button secondary" onClick={onOpenProjector}>{t('openProjector')}</button>
           ) : projectorStatus.mode === 'connecting' ? (
@@ -173,10 +199,10 @@ export function RunView(props: RunViewProps) {
             </div>
           </div>
         ) : null}
-        {autoAdvancedNotice ? <div className="notice notice-info" role="status"><p>{t('autoAdvanced')}</p></div> : null}
+        {autoAdvancedNotice ? <div className="notice notice-info" role="status"><p>{t(isChain ? 'chainAdvanced' : 'autoAdvanced')}</p></div> : null}
         {flash === 'expired' || (run.status === 'expired' && flash !== 'target') ? (
           <div className="notice notice-expired" role="status" ref={flashRef} tabIndex={-1}>
-            <p><strong>{t('timeUpBanner', { title: run.quick ? t('quickLabel') : stage.title })}</strong></p>
+            <p><strong>{t('timeUpBanner', { title: currentTitle })}</strong></p>
           </div>
         ) : flash === 'target' ? (
           <div className="notice notice-target" role="status" ref={flashRef} tabIndex={-1}>
@@ -198,16 +224,16 @@ export function RunView(props: RunViewProps) {
           </div>
           <div className="clock-readout">
             <p className={`clock-value ${clockSize}`} role="timer" aria-label={`${statusLabel} ${clock}`}>{clock}</p>
-            <p className="stage-title">{run.quick ? (mode === 'countUp' ? t('countUpLabel') : t('quickLabel')) : stage.title}</p>
+            <p className="stage-title">{currentTitle}</p>
             <p className="clock-meta">
-              {run.quick ? null : <span>{t('stageOf', { n: run.stageIndex + 1, total: stages.length })}</span>}
+              {run.quick ? null : <span>{positionLabel}</span>}
               <span>{t('totalElapsed', { time: formatClockWords(view.activeElapsedMs, locale) })}</span>
               {run.settings.targetCue && mode === 'countUp' ? <span>{t('targetReached')}: {formatClockWords(view.effectivePlannedMs, locale)}</span> : null}
             </p>
             {!run.quick ? (
-              <p className="next-up">{nextStage ? t('nextUp', { title: nextStage.title }) : t('finalStage')}</p>
+              <p className="next-up">{nextTitle ? t('nextUp', { title: nextTitle }) : t(isChain ? 'finalClock' : 'finalStage')}</p>
             ) : null}
-            {!run.quick && run.settings.showInstructions && stage.instructions ? (
+            {!run.quick && !isChain && run.settings.showInstructions && stage.instructions ? (
               <p className="stage-instructions">{stage.instructions}</p>
             ) : null}
           </div>
@@ -217,6 +243,7 @@ export function RunView(props: RunViewProps) {
         </div>
 
         <div className="run-side">
+          {fullscreen && !run.quick && !isChain ? <p className="hint fullscreen-note">{t('fullscreenPrivateHidden')}</p> : null}
           <div className="control-card">
             <div className="primary-controls">
               {run.status === 'expired' ? (
@@ -269,7 +296,7 @@ export function RunView(props: RunViewProps) {
             </div>
           ) : null}
 
-          {!run.quick ? (
+          {!run.quick && !isChain ? (
             <div className="side-card private-card">
               <h2>{t('privateLabel')}</h2>
               {stage.privateNote ? <p className="private-text">{stage.privateNote}</p> : <p className="muted">{t('noPrivateNote')}</p>}
@@ -279,12 +306,12 @@ export function RunView(props: RunViewProps) {
 
           {!run.quick && stages.length > 1 ? (
             <div className="side-card">
-              <h2>{t('stageList')}</h2>
+              <h2>{isChain ? t('clockList') : t('stageList')}</h2>
               <ol className="stage-overview">
                 {stages.map((item, index) => (
                   <li key={item.id} className={index === run.stageIndex ? 'current' : index < run.stageIndex ? 'done' : ''}>
                     <span className="stage-num">{index + 1}</span>
-                    <span className="stage-name">{item.title}</span>
+                    <span className="stage-name">{isChain ? clockNameOf(item, index) : item.title}</span>
                     <span className="stage-time">{formatClock(item.durationMs, 'countdown')}</span>
                   </li>
                 ))}
@@ -292,7 +319,7 @@ export function RunView(props: RunViewProps) {
             </div>
           ) : null}
 
-          {!run.quick && isLive ? (
+          {!run.quick && !isChain && isLive ? (
             <EditCurrentStage
               key={`${run.id}:${stage.id}:${run.status}`}
               open={editOpen}
@@ -324,6 +351,28 @@ export function RunView(props: RunViewProps) {
         </div>
       </div>
     </section>
+  );
+}
+
+function FullscreenIcon({ active }: { active: boolean }) {
+  return (
+    <svg className="fullscreen-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {active ? (
+        <>
+          <path d="M9 4v5H4" />
+          <path d="M15 4v5h5" />
+          <path d="M9 20v-5H4" />
+          <path d="M15 20v-5h5" />
+        </>
+      ) : (
+        <>
+          <path d="M4 9V4h5" />
+          <path d="M20 9V4h-5" />
+          <path d="M4 15v5h5" />
+          <path d="M20 15v5h-5" />
+        </>
+      )}
+    </svg>
   );
 }
 
@@ -445,14 +494,21 @@ const OUTCOME_LABELS: Record<SupportedLocale, Record<Run['attempts'][number]['ou
 };
 
 export function SummaryPanel({ run, summary, t, locale, keepSummaries, onKeepSummariesChange, onBackToLessons, onStartQuickAgain, onCloseProjector, projectorStatus }: SummaryPanelProps) {
-  const stageTitle = (stageId: string) => run.templateSnapshot.stages.find((stage) => stage.id === stageId)?.title ?? '—';
+  const isChain = run.chain;
+  const summaryName = run.templateSnapshot.title.trim() || (run.quick ? t('quickLabel') : '');
+  const stageTitle = (stageId: string) => {
+    const index = run.templateSnapshot.stages.findIndex((stage) => stage.id === stageId);
+    if (index < 0) return '—';
+    const item = run.templateSnapshot.stages[index];
+    return item.title.trim() || (isChain ? t('clockN', { n: index + 1 }) : '—');
+  };
   return (
-    <section className="summary-view" aria-label={t('summaryTitle')}>
+    <section className="summary-view" aria-label={isChain ? t('chainSummaryTitle') : t('summaryTitle')}>
       <header className="run-header">
         <div className="run-heading">
-          <p className="eyebrow">{t('complete')}</p>
-          <h1>{t('summaryTitle')}</h1>
-          <p className="muted">{run.templateSnapshot.title} · {t('completedAt', { time: formatDateTime(summary.completedAtWallMs, locale) })}</p>
+          <p className="eyebrow">{isChain ? t('chainTitle') : t('complete')}</p>
+          <h1>{isChain ? t('chainSummaryTitle') : t('summaryTitle')}</h1>
+          <p className="muted">{summaryName ? `${summaryName} · ` : ''}{t('completedAt', { time: formatDateTime(summary.completedAtWallMs, locale) })}</p>
         </div>
         {projectorStatus.mode !== 'off' ? (
           <button type="button" className="button ghost" onClick={onCloseProjector}>{t('closeProjector')}</button>
@@ -461,7 +517,7 @@ export function SummaryPanel({ run, summary, t, locale, keepSummaries, onKeepSum
       <div className="summary-grid">
         <div className="stat"><span>{t('summaryPlanned')}</span><strong>{formatClockWords(summary.plannedMs, locale)}</strong></div>
         <div className="stat"><span>{t('summaryActual')}</span><strong>{formatClockWords(summary.actualMs, locale)}</strong></div>
-        <div className="stat"><span>{t('summaryStages')}</span><strong>{summary.stagesTouched} / {summary.stagesPlanned}</strong></div>
+        <div className="stat"><span>{t(isChain ? 'summaryClocks' : 'summaryStages')}</span><strong>{summary.stagesTouched} / {summary.stagesPlanned}</strong></div>
         <div className="stat"><span>{t('summarySkipped')}</span><strong>{summary.skipped}</strong></div>
         <div className="stat"><span>{t('summaryExtended')}</span><strong>{formatClockWords(summary.extendedMs, locale)}</strong></div>
       </div>
@@ -481,7 +537,7 @@ export function SummaryPanel({ run, summary, t, locale, keepSummaries, onKeepSum
             <tbody>
               {summary.attempts.map((attempt) => (
                 <tr key={attempt.id}>
-                  <td>{run.quick ? t('quickLabel') : stageTitle(attempt.stageId)}</td>
+                  <td>{run.quick ? summaryName : stageTitle(attempt.stageId)}</td>
                   <td>{attempt.attemptNo}</td>
                   <td>{formatClockWords(attempt.activeMs, locale)}</td>
                   <td>{formatClockWords(attempt.plannedMs + attempt.adjustments.reduce((sum, item) => sum + item.deltaMs, 0), locale)}</td>
@@ -500,6 +556,7 @@ export function SummaryPanel({ run, summary, t, locale, keepSummaries, onKeepSum
         <div className="button-row">
           <button type="button" className="button primary" onClick={onBackToLessons}>{t('backToLessons')}</button>
           {run.quick ? <button type="button" className="button secondary" onClick={onStartQuickAgain}>{t('quickAgain')}</button> : null}
+          {isChain ? <button type="button" className="button secondary" onClick={onStartQuickAgain}>{t('chainAgain')}</button> : null}
         </div>
       </div>
     </section>

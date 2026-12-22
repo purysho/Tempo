@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { audioEngine } from './audio/audio';
+import { audioEngine, DEFAULT_SOUND, isSoundId, type SoundId } from './audio/audio';
 import { DiscontinuityDetector, createBrowserClock } from './clock/clock';
 import {
   BackupError,
@@ -12,11 +12,11 @@ import {
   type ImportMode,
   type ImportPreview,
 } from './domain/export';
-import { applyAction, createQuickRun, createRunFromTemplate } from './domain/reducer';
+import { applyAction, cleanLabel, createChainRun, createQuickRun, createRunFromTemplate } from './domain/reducer';
 import { DEMO_IDS, getDemoTemplates, type SupportedLocale } from './domain/samples';
 import { DEFAULT_SETTINGS, makeStage } from './domain/template';
 import { projectRun, summaryFromRun } from './domain/timing';
-import { LIMITS, type DomainEffect, type Run, type RunAction, type RunSummary, type Template, type TimerMode } from './domain/types';
+import { LIMITS, type ChainClock, type DomainEffect, type Run, type RunAction, type RunSummary, type Template, type TimerMode } from './domain/types';
 import { createTranslator, detectLocale, formatClockWords, persistLocale } from './i18n';
 import { ProjectorHost, type ProjectorStatus } from './projector/host';
 import { STORAGE_KEYS, TempoRepository, cloneAsNewTemplate, createBackend } from './storage/repository';
@@ -27,7 +27,7 @@ import { ConfirmDialog, Modal } from './ui/Modal';
 import { BrandMark } from './ui/Dial';
 import { RunView } from './ui/RunView';
 import { SettingsView } from './ui/SettingsView';
-import { downloadText, formatBytes, isTypingTarget, toggleFullscreen } from './ui/helpers';
+import { downloadText, exitFullscreenIfActive, formatBytes, isFullscreenActive, isTypingTarget, toggleFullscreen } from './ui/helpers';
 import type { ConfirmRequest, ThemeName } from './ui/types';
 
 type ViewName = 'home' | 'run' | 'editor' | 'history' | 'settings';
@@ -119,6 +119,11 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeName>(() => initialTheme());
   const [volume, setVolume] = useState(0.7);
   const [muted, setMuted] = useState(false);
+  const [sound, setSound] = useState<SoundId>(() => {
+    const stored = readStored(STORAGE_KEYS.sound);
+    return isSoundId(stored) ? stored : DEFAULT_SOUND;
+  });
+  const [fullscreen, setFullscreen] = useState(false);
   const [keepSummaries, setKeepSummaries] = useState(true);
   const [storageOk, setStorageOk] = useState(true);
   const [ready, setReady] = useState(false);
@@ -182,7 +187,25 @@ export default function App() {
   useEffect(() => {
     audioEngine.setVolume(volume);
     audioEngine.setMuted(muted);
-  }, [volume, muted]);
+    audioEngine.setSound(sound);
+  }, [volume, muted, sound]);
+
+  // Keep the Full screen button in step with the browser (F key, Esc, OS controls).
+  useEffect(() => {
+    const sync = () => setFullscreen(isFullscreenActive());
+    sync();
+    document.addEventListener('fullscreenchange', sync);
+    document.addEventListener('webkitfullscreenchange', sync);
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+      document.removeEventListener('webkitfullscreenchange', sync);
+    };
+  }, []);
+
+  // Leaving the run view always exits full screen so navigation stays reachable.
+  useEffect(() => {
+    if (view !== 'run') void exitFullscreenIfActive();
+  }, [view]);
 
   const applyStoredNumber = useCallback((value: number) => {
     setVolume(Math.min(1, Math.max(0, value)));
@@ -200,6 +223,8 @@ export default function App() {
         if (!cancelled && typeof storedVolume === 'number' && Number.isFinite(storedVolume)) applyStoredNumber(storedVolume);
         const storedMuted = await repo.getMeta<boolean>(STORAGE_KEYS.muted);
         if (!cancelled && typeof storedMuted === 'boolean') setMuted(storedMuted);
+        const storedSound = await repo.getMeta<string>(STORAGE_KEYS.sound);
+        if (!cancelled && isSoundId(storedSound)) setSound(storedSound);
         const restored = await repo.loadActiveRun(browserClock.sample());
         if (!cancelled && restored.run) {
           runRef.current = restored.run;
@@ -453,10 +478,30 @@ export default function App() {
     void beginRun(next);
   }, [beginRun]);
 
-  const startQuick = useCallback((durationMs: number, mode: TimerMode, targetCue: boolean) => {
-    const next = createQuickRun(durationMs, mode, targetCue, browserClock.sample());
+  const startQuick = useCallback((durationMs: number, mode: TimerMode, targetCue: boolean, label: string) => {
+    const next = createQuickRun(durationMs, mode, targetCue, browserClock.sample(), undefined, label);
     void beginRun(next);
   }, [beginRun]);
+
+  const startChain = useCallback((title: string, clocks: ChainClock[]) => {
+    const translate = tRef.current;
+    // Unlabelled clocks are stored with a localised name so the run snapshot,
+    // projector and History read the same in the language the chain started in.
+    const labelled = clocks.map((clock, index) => ({
+      label: cleanLabel(clock.label) || translate('clockN', { n: index + 1 }),
+      durationMs: clock.durationMs,
+    }));
+    try {
+      const next = createChainRun(labelled, browserClock.sample(), title.trim() || translate('chainDefaultTitle'));
+      void beginRun(next);
+    } catch {
+      showNotice(translate('chainInvalid', { max: LIMITS.chainMaxClocks }));
+    }
+  }, [beginRun, showNotice]);
+
+  const toggleRunFullscreen = useCallback(() => {
+    void toggleFullscreen(document.documentElement);
+  }, []);
 
   const backToLessons = useCallback(() => {
     clearFlashTimer();
@@ -567,7 +612,7 @@ export default function App() {
 
   const applyToCurrentFromEditor = useCallback((draft: Template, stage: Template['stages'][number]) => {
     const current = runRef.current;
-    if (!current || current.quick) return;
+    if (!current || current.quick || current.chain) return;
     const runStage = current.templateSnapshot.stages[current.stageIndex];
     if (!runStage) return;
     dispatchRef.current({
@@ -707,6 +752,15 @@ export default function App() {
     setMuted(value);
     writeStored(STORAGE_KEYS.muted, String(value));
     void (repoRef.current as TempoRepository).setMeta(STORAGE_KEYS.muted, value).catch(() => undefined);
+  }, []);
+
+  const changeSound = useCallback((value: SoundId) => {
+    const next = isSoundId(value) ? value : DEFAULT_SOUND;
+    setSound(next);
+    audioEngine.setSound(next);
+    setSoundStatus(null);
+    writeStored(STORAGE_KEYS.sound, next);
+    void (repoRef.current as TempoRepository).setMeta(STORAGE_KEYS.sound, next).catch(() => undefined);
   }, []);
 
   const testSound = useCallback(() => {
@@ -862,6 +916,7 @@ export default function App() {
               onResumeRun={() => { setView('run'); setNow(performance.now()); }}
               onStartTemplate={startTemplate}
               onStartQuick={startQuick}
+              onStartChain={startChain}
               onNewLesson={openNewLesson}
               onEdit={openEdit}
               onDuplicate={(template) => { void duplicateTemplate(template); }}
@@ -910,6 +965,8 @@ export default function App() {
             storageError={storageError ? 'storage-failed' : null}
             storageConflict={storageConflict}
             autoAdvancedNotice={autoAdvancedNotice}
+            fullscreen={fullscreen}
+            onToggleFullscreen={toggleRunFullscreen}
           />
         ) : null}
 
@@ -939,9 +996,11 @@ export default function App() {
             onThemeChange={setTheme}
             volume={volume}
             muted={muted}
+            sound={sound}
             soundStatus={soundStatus}
             onVolumeChange={changeVolume}
             onMutedChange={changeMuted}
+            onSoundChange={changeSound}
             onTestSound={testSound}
             keepSummaries={keepSummaries}
             onKeepSummariesChange={changeKeepSummaries}

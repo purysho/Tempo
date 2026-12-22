@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { LIMITS, type Run, type Template, type TimerMode } from '../domain/types';
+import { LIMITS, type ChainClock, type Run, type Template, type TimerMode } from '../domain/types';
 import { formatClock } from '../domain/timing';
 import { formatClockWords, type SupportedLocale, type Translator } from '../i18n';
+import { ClockChain } from './ClockChain';
 import { Dial } from './Dial';
 import { parseDurationFields, splitDuration } from './helpers';
 import type { ConfirmRequest } from './types';
@@ -25,7 +26,8 @@ export interface HomeProps {
   notice: string | null;
   onResumeRun: () => void;
   onStartTemplate: (template: Template) => void;
-  onStartQuick: (durationMs: number, mode: TimerMode, targetCue: boolean) => void;
+  onStartQuick: (durationMs: number, mode: TimerMode, targetCue: boolean, label: string) => void;
+  onStartChain: (title: string, clocks: ChainClock[]) => void;
   onNewLesson: () => void;
   onEdit: (template: Template) => void;
   onDuplicate: (template: Template) => void;
@@ -37,11 +39,12 @@ export interface HomeProps {
 
 export function Home(props: HomeProps) {
   const {
-    t, locale, templates, editedDemoIds, activeRun, notice, onResumeRun, onStartTemplate, onStartQuick,
+    t, locale, templates, editedDemoIds, activeRun, notice, onResumeRun, onStartTemplate, onStartQuick, onStartChain,
     onNewLesson, onEdit, onDuplicate, onDelete, onResetDemo, onPrint, confirm,
   } = props;
 
   const [mode, setMode] = useState<TimerMode>('countdown');
+  const [name, setName] = useState('');
   const [minutesText, setMinutesText] = useState('5');
   const [secondsText, setSecondsText] = useState('0');
   const [targetCue, setTargetCue] = useState(true);
@@ -71,7 +74,7 @@ export function Home(props: HomeProps) {
       return;
     }
     setError(null);
-    onStartQuick(durationMs, mode, mode === 'countUp' ? targetCue : false);
+    onStartQuick(durationMs, mode, mode === 'countUp' ? targetCue : false, name.trim());
   };
 
   return (
@@ -82,7 +85,7 @@ export function Home(props: HomeProps) {
         <div className="resume-banner" role="status">
           <div>
             <p className="eyebrow">{t(activeRun.status)}</p>
-            <p className="resume-title">{activeRun.quick ? t('quickLabel') : activeRun.templateSnapshot.title}</p>
+            <p className="resume-title">{activeRun.quick ? (activeRun.templateSnapshot.title || t('quickLabel')) : activeRun.templateSnapshot.title}</p>
           </div>
           <button type="button" className="button primary" onClick={onResumeRun}>
             {t(activeRun.status === 'running' ? 'openRun' : 'resume')} <span aria-hidden="true">→</span>
@@ -98,6 +101,17 @@ export function Home(props: HomeProps) {
               <p className="muted">{t('quickSubtitle')}</p>
             </div>
           </div>
+
+          <label className="field quick-name">
+            <span>{t('quickNameLabel')}</span>
+            <input
+              type="text"
+              value={name}
+              maxLength={LIMITS.titleMax * 2}
+              placeholder={t('quickNamePlaceholder')}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
 
           <div className="quick-presets" role="group" aria-label={t('presets')}>
             {PRESETS.map((preset) => (
@@ -161,6 +175,8 @@ export function Home(props: HomeProps) {
           </ul>
         </aside>
       </section>
+
+      <ClockChain t={t} locale={locale} onStart={onStartChain} />
 
       <section className="lessons" aria-label={t('lessonsTitle')}>
         <div className="section-head">

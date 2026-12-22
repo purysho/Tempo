@@ -1,4 +1,4 @@
-import { LIMITS, STAGE_KINDS, type Run, type Stage, type StageKind, type Template, type TemplateSettings } from './types';
+import { LIMITS, STAGE_KINDS, type ChainClock, type Run, type Stage, type StageKind, type Template, type TemplateSettings } from './types';
 
 export const DEFAULT_SETTINGS: TemplateSettings = {
   autoAdvance: false,
@@ -137,6 +137,23 @@ export function validateQuickDuration(mode: TemplateSettings['mode'], durationMs
   if (mode === 'countUp' && targetCue && durationMs > LIMITS.quickMaxMs) {
     issues.push({ path: 'durationMs', code: 'duration', message: 'Count-up target must not exceed 24 hours.' });
   }
+  return issues;
+}
+
+/** Validate the clocks of a chain before it becomes a run. */
+export function validateChainClocks(clocks: readonly ChainClock[]): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  if (clocks.length < 1 || clocks.length > LIMITS.chainMaxClocks) {
+    issues.push({ path: 'clocks', code: 'count', message: `A chain must contain 1–${LIMITS.chainMaxClocks} clocks.` });
+  }
+  clocks.forEach((clock, index) => {
+    if (typeof clock.label !== 'string' || textLength(clock.label) > LIMITS.titleMax) {
+      issues.push({ path: `clocks[${index}].label`, code: 'maxLength', message: `Clock labels must be at most ${LIMITS.titleMax} characters.` });
+    }
+    if (!isFiniteInteger(clock.durationMs) || clock.durationMs < LIMITS.stageMinMs || clock.durationMs > LIMITS.stageMaxMs) {
+      issues.push({ path: `clocks[${index}].durationMs`, code: 'duration', message: 'Each clock must last between 1 second and 120 minutes.' });
+    }
+  });
   return issues;
 }
 

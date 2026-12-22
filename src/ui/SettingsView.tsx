@@ -1,4 +1,5 @@
-import { LOCALES, LOCALE_NAMES, type SupportedLocale, type Translator } from '../i18n';
+import { SOUND_IDS, type SoundId } from '../audio/audio';
+import { LOCALES, LOCALE_NAMES, SOUND_LABELS, type SupportedLocale, type Translator } from '../i18n';
 import type { ThemeName } from './types';
 
 export interface SettingsViewProps {
@@ -9,9 +10,11 @@ export interface SettingsViewProps {
   onThemeChange: (theme: ThemeName) => void;
   volume: number;
   muted: boolean;
+  sound: SoundId;
   soundStatus: string | null;
   onVolumeChange: (volume: number) => void;
   onMutedChange: (muted: boolean) => void;
+  onSoundChange: (sound: SoundId) => void;
   onTestSound: () => void;
   keepSummaries: boolean;
   onKeepSummariesChange: (value: boolean) => void;
@@ -22,8 +25,8 @@ export interface SettingsViewProps {
 
 export function SettingsView(props: SettingsViewProps) {
   const {
-    t, locale, onLocaleChange, theme, onThemeChange, volume, muted, soundStatus, onVolumeChange, onMutedChange,
-    onTestSound, keepSummaries, onKeepSummariesChange, canInstall, onInstall, onExportBackup,
+    t, locale, onLocaleChange, theme, onThemeChange, volume, muted, sound, soundStatus, onVolumeChange, onMutedChange,
+    onSoundChange, onTestSound, keepSummaries, onKeepSummariesChange, canInstall, onInstall, onExportBackup,
   } = props;
   const isDesktop = typeof __DESKTOP__ !== 'undefined' && __DESKTOP__;
 
@@ -60,6 +63,13 @@ export function SettingsView(props: SettingsViewProps) {
         <section className="panel">
           <h2>{t('soundSection')}</h2>
           <p className="hint">{t('soundHint')}</p>
+          <label className="field">
+            <span>{t('soundChoice')}</span>
+            <select value={sound} onChange={(event) => onSoundChange(event.target.value as SoundId)}>
+              {SOUND_IDS.map((id) => <option key={id} value={id}>{SOUND_LABELS[locale][id]}</option>)}
+            </select>
+          </label>
+          <p className="hint">{t('soundChoiceHint')}</p>
           <label className="field">
             <span>{t('volume')}: {Math.round(volume * 100)}%</span>
             <input type="range" min={0} max={100} step={5} value={Math.round(volume * 100)} onChange={(event) => onVolumeChange(Number(event.target.value) / 100)} />
