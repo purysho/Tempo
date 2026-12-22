@@ -570,6 +570,9 @@ describe('desktop artifact contract', () => {
   it('desktop release workflow builds all three platforms on native runners and verifies them', () => {
     expect(workflow).toMatch(/workflow_dispatch:/);
     expect(workflow).toMatch(/tags:\s*\n\s*-\s*'v\*'/);
+    // Candidate desktop builds run automatically on every push to main, so the
+    // Actions tab shows installer builds without anyone pressing Run workflow.
+    expect(workflow).toMatch(/branches:\s*\[main\]/);
     for (const runner of ['windows-latest', 'macos-15', 'macos-15-intel', 'ubuntu-latest']) expect(workflow).toContain(runner);
     for (const asset of [
       'Tempo-Windows-x64-Setup.exe',
@@ -644,5 +647,51 @@ describe('desktop artifact contract', () => {
     expect(main).toMatch(/return \{ action: 'deny' \};\s*\}\);/);
     expect(main).toMatch(/setWindowOpenHandler\(\(\) => \(\{ action: 'deny' \}\)\)/);
     expect(main).toContain("url.startsWith(`${APP_SCHEME}://`)");
+  });
+});
+
+describe('README screenshots', () => {
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+
+  it('shows the hero image and a Screenshots gallery right after the download badges', () => {
+    const hero = readme.indexOf('marketing/hero.png');
+    const gallery = readme.indexOf('## Screenshots');
+    const firstFeature = readme.indexOf('## What Tempo does');
+    expect(hero).toBeGreaterThan(-1);
+    expect(gallery).toBeGreaterThan(hero);
+    expect(firstFeature).toBeGreaterThan(gallery);
+    // Captioned tables of real screenshots (three or four columns), like Scatter.
+    const tables = readme.slice(gallery, firstFeature).split('\n\n').filter((block) => block.includes('docs/screenshots/'));
+    expect(tables.length).toBeGreaterThanOrEqual(2);
+    for (const table of tables) {
+      const rows = table.trim().split('\n');
+      const header = rows[0].split('|').filter((cell) => cell.trim()).length;
+      expect([3, 4]).toContain(header);
+      expect(rows[2].split('|').filter((cell) => cell.trim()).length).toBe(header);
+    }
+    expect(readme).toContain('npm run capture:screenshots');
+  });
+
+  it('links only screenshots that exist in docs/screenshots/', () => {
+    // Markdown image links may carry a quoted title after the path.
+    const linked = [...readme.matchAll(/\]\((docs\/screenshots\/[^)\s]+)(?:\s+"[^"]*")?\)/g)].map((match) => match[1]);
+    expect(linked.length).toBeGreaterThanOrEqual(9);
+    for (const relative of linked) {
+      const file = path.join(ROOT, relative);
+      expect(fs.existsSync(file), relative).toBe(true);
+      expect(fs.statSync(file).size, relative).toBeGreaterThan(8_000);
+    }
+    // Every captured screenshot is shown in the README.
+    const onDisk = fs.readdirSync(path.join(ROOT, 'docs', 'screenshots')).filter((name) => name.endsWith('.jpg'));
+    expect(onDisk.length).toBe(linked.length);
+    for (const name of onDisk) expect(linked).toContain(`docs/screenshots/${name}`);
+  });
+
+  it('capture script writes the files the README embeds', () => {
+    const script = fs.readFileSync(path.join(ROOT, 'scripts', 'capture-screenshots.mjs'), 'utf8');
+    expect(script).toContain("path.join(root, 'docs', 'screenshots')");
+    expect(script).toMatch(/type: 'jpeg'/);
+    const named = [...script.matchAll(/shoot\([a-zA-Z]+, '(\d\d-[a-z0-9-]+)'\)/g)].map((match) => match[1]);
+    for (const name of named) expect(readme).toContain(`docs/screenshots/${name}.jpg`);
   });
 });

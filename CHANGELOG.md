@@ -20,14 +20,15 @@ First public version. "Less clock-watching. More teaching."
 - **Appearance:** light, dark and high-contrast themes; text-size adjustment; preview clipping warnings.
 - **Data tools:** versioned JSON backup (≤ 5 MB) with preview, ID-remapped merge or confirmed replace after an automatic safety backup; single-template JSON export; printable schedule without private notes; formula-safe CSV history export; clear-all confirmation.
 - **PWA:** web manifest, icons (192, 512, maskable, Apple touch), offline service worker registered only in the production web build.
-- **Desktop apps:** Electron 37 shell with context isolation, sandbox, no Node in the renderer, popups/navigation/permissions denied and all non-local network requests blocked; `--smoke` self-check used by CI. electron-builder targets produce `Tempo-Windows-x64-Setup.exe`, `Tempo-macOS-arm64.dmg`, `Tempo-macOS-x64.dmg`, `Tempo-Linux-x64.AppImage` and `Tempo-Linux-x64.deb`.
-- **Automation:** `ci.yml` (typecheck, lint, unit tests, build; separate Playwright job), `pages.yml` (GitHub Pages deploy of `dist/`), `desktop-release.yml` (manual candidate builds; tag-driven build, smoke test, checksum generation and verification, refuse overwrite, single `gh release create`).
+- **Desktop apps:** Electron 37 shell with context isolation, sandbox, no Node in the renderer, permissions denied and all network requests blocked; the bundle is served from a private `tempo://bundle/` scheme so the teacher window and its read-only projector share one origin. Only the projector popup is allowed; macOS builds are ad-hoc signed so they launch on Apple silicon. `--smoke` self-check used by CI. electron-builder targets produce `Tempo-Windows-x64-Setup.exe`, `Tempo-macOS-arm64.dmg`, `Tempo-macOS-x64.dmg`, `Tempo-Linux-x64.AppImage` and `Tempo-Linux-x64.deb`.
+- **Automation:** `ci.yml` (typecheck, lint, unit tests, build; separate Playwright job), `pages.yml` (GitHub Pages deploy of `dist/`), `desktop-release.yml` (candidate builds on every push to `main` and on manual dispatch; tag-driven build, smoke test including the projector connection, checksum generation and verification, refuse overwrite, single `gh release create`).
+- **README:** hero banner followed by a Screenshots gallery of captioned tables using 13 captures in `docs/screenshots/`, generated from the production build by `npm run capture:screenshots`.
 - **Tests:** domain and property tests (100 deterministic traces checked by an independent validator), storage/IndexedDB, import/export/CSV/print, projector protocol, clock discontinuity, locale parity, desktop artifact contract, and Playwright end-to-end tests against the production build at `/Tempo/`.
 - **Docs:** README, architecture, testing, release, privacy, accessibility, shipping playbook, handoff, contributing, security and this changelog.
 
 ### Known limitations
 
-- Installers are not code-signed; first-run steps for SmartScreen and Gatekeeper are documented in the README.
+- Installers are not code-signed (the macOS app is ad-hoc signed only and not notarized); first-run steps for SmartScreen and Gatekeeper are documented in the README.
 - Desktop installers are produced only by the `Desktop release` GitHub Actions workflow on native runners; they are not built in the web workspace.
-- The projector sync requires both windows to be on the same origin (true for the web app and the desktop app).
+- The projector sync requires both windows to be on the same origin (true for the web app and the desktop app's `tempo://bundle/` pages).
 - History is intentionally capped at 100 saved summaries and the template library at 100 saved lessons.

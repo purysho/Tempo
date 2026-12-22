@@ -4,37 +4,51 @@
 
 Tempo is a calm classroom timer and lesson sequencer for teachers. Run a quick 5-minute timer, or teach from a timed sequence of lesson stages with a private teacher screen and a read-only projector that the class can see. It works offline, needs no account, and keeps every lesson, setting and run history **on your own computer**.
 
-- Web app (installable PWA): https://purysho.github.io/Tempo/
-- Source: https://github.com/purysho/Tempo
-- Version: 1.0.0 · MIT licence · English (UK) and Simplified Chinese
+▶ [Open the live app](https://purysho.github.io/Tempo/) · Source: https://github.com/purysho/Tempo · Version 1.0.0 · MIT licence · English (UK) and Simplified Chinese
 
-![Tempo hero: Less clock-watching. More teaching.](marketing/hero.png)
-
-## Download Tempo
-
-> **Release status: pending.** The download buttons below point at the fixed asset names of the `v1.0.0` GitHub Release. They only work once the **Desktop release** workflow has run on the `v1.0.0` tag and published that release. Until then they are marked *pending* and installers must be built with the workflow — no installer has been published by the author of this repository yet.
-
-| Platform | Download | Notes |
-| --- | --- | --- |
-| Windows 10/11 (x64) | [![Windows installer — pending](https://img.shields.io/badge/Windows%20installer-pending-%230067c0)][win] | One-click NSIS installer: `Tempo-Windows-x64-Setup.exe` |
-| macOS 12+ (Apple silicon) | [![macOS arm64 — pending](https://img.shields.io/badge/macOS%20arm64-pending-%232f2f2f?logo=apple&logoColor=white)][mac-arm] | Disk image: `Tempo-macOS-arm64.dmg` |
-| macOS 12+ (Intel) | [![macOS x64 — pending](https://img.shields.io/badge/macOS%20x64-pending-%232f2f2f?logo=apple&logoColor=white)][mac-x64] | Disk image: `Tempo-macOS-x64.dmg` |
-| Linux (x64, portable) | [![Linux AppImage — pending](https://img.shields.io/badge/Linux%20AppImage-pending-%23fcc624?logo=linux&logoColor=black)][appimage] | `Tempo-Linux-x64.AppImage` — make executable and run |
-| Linux Debian/Ubuntu (x64) | [![Linux .deb — pending](https://img.shields.io/badge/Linux%20.deb-pending-%23a80030?logo=debian&logoColor=white)][deb] | `Tempo-Linux-x64.deb` — install with your package manager |
-| Checksums | [![SHA256SUMS — pending](https://img.shields.io/badge/SHA256SUMS-pending-%234B6072)][sums] | `SHA256SUMS.txt` for all five installers |
+[![Download for Windows — pending](https://img.shields.io/badge/Download%20for%20Windows-pending-0067c0?style=for-the-badge)][win]
+[![Download for macOS — pending](https://img.shields.io/badge/Download%20for%20macOS-pending-2f2f2f?style=for-the-badge&logo=apple&logoColor=white)][mac-arm]
+[![macOS Intel — pending](https://img.shields.io/badge/macOS%20Intel-pending-2f2f2f?style=for-the-badge&logo=apple&logoColor=white)][mac-x64]
+[![Download for Linux AppImage — pending](https://img.shields.io/badge/Download%20for%20Linux%20(AppImage)-pending-fcc624?style=for-the-badge&logo=linux&logoColor=black)][appimage]
+[![Download for Debian / Ubuntu — pending](https://img.shields.io/badge/Download%20for%20Debian%20%2F%20Ubuntu-pending-a80030?style=for-the-badge&logo=debian&logoColor=white)][deb]
 
 [win]: https://github.com/purysho/Tempo/releases/latest/download/Tempo-Windows-x64-Setup.exe
 [mac-arm]: https://github.com/purysho/Tempo/releases/latest/download/Tempo-macOS-arm64.dmg
 [mac-x64]: https://github.com/purysho/Tempo/releases/latest/download/Tempo-macOS-x64.dmg
 [appimage]: https://github.com/purysho/Tempo/releases/latest/download/Tempo-Linux-x64.AppImage
 [deb]: https://github.com/purysho/Tempo/releases/latest/download/Tempo-Linux-x64.deb
+
+> **Release status: pending.** The download buttons above point at the fixed asset names of the `v1.0.0` GitHub Release and return 404 until the `v1.0.0` tag publishes that Release — this is by design (release first, buttons second). Candidate installers from every push to `main` are attached to the **Desktop release** run under Actions → Artifacts. Files: `Tempo-Windows-x64-Setup.exe`, `Tempo-macOS-arm64.dmg`, `Tempo-macOS-x64.dmg`, `Tempo-Linux-x64.AppImage`, `Tempo-Linux-x64.deb`; checksums in [`SHA256SUMS.txt`][sums] next to each installer. Full contract: [docs/release.md](docs/release.md).
+
 [sums]: https://github.com/purysho/Tempo/releases/latest/download/SHA256SUMS.txt
 
-When a release is verified, change each badge's text and colour from `pending` to the platform download colour (Windows `#0067c0`, macOS `#2f2f2f`, AppImage `#fcc624`, Debian `#a80030`). **Release first, buttons second**: never mark a button live before the tag Release exists.
+When a release is verified, change each badge's text from `pending` to the platform download label (colours already match: Windows `#0067c0`, macOS `#2f2f2f`, AppImage `#fcc624`, Debian `#a80030`). **Release first, buttons second**: never mark a button live before the tag Release exists.
+
+![Tempo hero — original artwork](marketing/hero.png "Tempo — Less clock-watching. More teaching.")
+
+## Screenshots
+
+| Timer & lessons | Running a lesson | Read-only projector |
+|---|---|---|
+| ![Timer & lessons](docs/screenshots/01-home-light.jpg "Timer & lessons: quick timer, demo lessons and the private-teacher promise") | ![Running a lesson](docs/screenshots/03-lesson-running.jpg "Running a lesson: large clock, current stage, private teacher note and stage list") | ![Read-only projector](docs/screenshots/04-projector.jpg "Read-only projector: huge clock, stage instructions, progress bar and next stage") |
+
+| Quick timer | Lesson editor | Lesson summary |
+|---|---|---|
+| ![Quick timer running](docs/screenshots/02-quick-timer-running.jpg "Quick timer running with start, pause, reset and time adjustments") | ![Lesson editor](docs/screenshots/06-editor.jpg "Lesson editor: stages list, duration, class instructions and a private teacher note") | ![Lesson summary](docs/screenshots/05-summary.jpg "Lesson summary: planned vs actual time, stages reached and attempts") |
+
+| Dark theme | High contrast | 简体中文界面 |
+|---|---|---|
+| ![Dark theme](docs/screenshots/09-home-dark.jpg "Timer & lessons in the dark theme") | ![High contrast theme](docs/screenshots/10-home-high-contrast.jpg "Timer & lessons in the high-contrast theme") | ![Simplified Chinese UI](docs/screenshots/11-home-zh-hans.jpg "Simplified Chinese interface with translated demo lessons") |
+
+| History | Settings | Mobile (390px) — timer | Mobile (390px) — lesson |
+|---|---|---|---|
+| ![History](docs/screenshots/07-history.jpg "History: saved run summaries and CSV export") | ![Settings](docs/screenshots/08-settings.jpg "Settings: language, theme, text size, sound and backup") | ![Mobile timer](docs/screenshots/12-phone-home.jpg "Phone layout: quick timer at 390 px") | ![Mobile lesson](docs/screenshots/13-phone-lesson.jpg "Phone layout: lesson running at 390 px") |
+
+Screenshots are captured from the running production build (`npm run build && npm run capture:screenshots`) with the bundled demo lessons and fictional data — no pupil names, no private notes on any projector capture. If a capture has not been generated yet in your checkout, run that script after `npm run build` (it needs Chromium: `npx playwright install chromium`).
 
 ### First-run notes for unsigned installers
 
-The installers are built on native GitHub-hosted runners and are **not code-signed** (no paid Apple Developer ID or Windows EV certificate is configured).
+The installers are built on native GitHub-hosted runners and are **not code-signed** (no paid Apple Developer ID or Windows EV certificate is configured). The macOS app is ad-hoc signed so it can launch on Apple silicon, but it is not notarized.
 
 - **Windows:** if SmartScreen appears, choose **More info → Run anyway**.
 - **macOS:** open the DMG, drag Tempo into Applications, then right-click **Open** the first time. If macOS still refuses, run `xattr -dr com.apple.quarantine /Applications/Tempo.app`.
@@ -108,15 +122,24 @@ npm run lint
 npm test                 # unit, storage, import/export, projector, locale and artifact-contract tests
 npx playwright install chromium
 npm run test:e2e         # Playwright against the production build at /Tempo/
+npm run capture:screenshots  # regenerate docs/screenshots/*.jpg from the production build
 npm run generate:assets  # regenerate icons, favicon and marketing/hero.png
-npm run build:desktop    # desktop renderer build (relative base for file://)
+npm run build:desktop    # desktop renderer build (relative base)
 npm run dist:win         # Tempo-Windows-x64-Setup.exe (on Windows)
 npm run dist:mac         # Tempo-macOS-arm64.dmg / Tempo-macOS-x64.dmg (on macOS)
 npm run dist:linux       # Tempo-Linux-x64.AppImage + .deb (on Linux)
+npm run electron:smoke   # launch the built app, start a timer and check the projector
 npm run zip:source       # allowlisted Tempo-source.zip
 ```
 
-Desktop apps load `dist/index.html` from inside the packaged app; there is no dev server URL, no remote content and no service worker in the desktop build.
+Desktop apps load the bundled `dist/` through a private `tempo://bundle/` scheme inside the packaged app; there is no dev server URL, no remote content and no service worker in the desktop build.
+
+### Desktop builds on GitHub Actions
+
+`.github/workflows/desktop-release.yml` builds Windows, macOS and Linux installers on GitHub's own runners:
+
+- **Every push to `main`** (and **Actions → Desktop release → Run workflow**) builds the four platform jobs as *candidate* builds. Nothing is published; download them from the run's **Artifacts** section.
+- **Pushing a `v*` tag** that matches `package.json` version builds everything, smoke-tests each unpacked app (including opening the projector), verifies `SHA256SUMS.txt` and publishes one GitHub Release. An existing release is never overwritten.
 
 ## Project layout
 
@@ -133,7 +156,7 @@ src/
 electron/      Electron main process (sandboxed, offline, smoke-test mode)
 scripts/       static server, asset generator, screenshot capture, source zipper
 tests/         Vitest unit tests and Playwright end-to-end tests
-docs/          architecture, testing, release, privacy, accessibility, shipping playbook, handoff
+docs/          architecture, testing, release, privacy, accessibility, shipping playbook, handoff, screenshots
 marketing/     hero image and launch copy
 .github/workflows/  ci.yml, pages.yml, desktop-release.yml
 ```

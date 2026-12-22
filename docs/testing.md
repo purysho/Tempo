@@ -63,7 +63,7 @@ Playwright Chromium runs against `dist/` served by `scripts/serve-dist.mjs` at `
 | Installer builds and smoke tests | `desktop-release.yml` on native runners | Cannot be produced on the web-only Pages runner |
 | Checksum generation and verification | `desktop-release.yml` checksums job | Fails if any of the five assets is missing or extra files appear |
 | Release publication | `desktop-release.yml` publish job | Tags only, refuses to overwrite an existing release |
-| Visual screenshot capture | `npm run capture:screenshots` | Writes `docs/screenshots/*.png` from the production build |
+| Visual screenshot capture | `npm run capture:screenshots` | Writes `docs/screenshots/*.jpg` from the production build (13 captures, committed and embedded in the README gallery) |
 | Signed installers | Not automated | No signing certificates are configured; see README first-run notes |
 
 Tests never call GitHub and never require secrets.

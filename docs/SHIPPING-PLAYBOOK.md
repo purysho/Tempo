@@ -41,7 +41,7 @@ A download button is a promise. The README links point at fixed asset names on t
 
 ## Phase 4 — Candidate desktop builds (optional but recommended)
 
-- [ ] **Actions → Desktop release → Run workflow** on `main`. This produces installers as workflow artifacts and **does not create a release**.
+- [ ] Every push to `main` starts **Desktop release** automatically; **Actions → Desktop release → Run workflow** starts one on demand. This produces installers as workflow artifacts and **does not create a release**.
 - [ ] Download each artifact: `tempo-windows-x64`, `tempo-macos-arm64`, `tempo-macos-x64`, `tempo-linux-x64`, `tempo-release-files`.
 - [ ] Install and run on real hardware where possible: Windows 10/11 x64, macOS Apple silicon, macOS Intel, Ubuntu/Fedora x64. Check: launch, offline use, timer, projector popup, editor save, backup export/import, quit and relaunch (data persists), uninstall.
 - [ ] Record exactly what was tested and on which OS versions.
@@ -97,7 +97,7 @@ A download button is a promise. The README links point at fixed asset names on t
 ## Phase 9 — Announce
 
 - [ ] Use `marketing/launch-copy.md` for short/long posts; attach `marketing/hero.png`; link the Pages site and the release.
-- [ ] If you regenerate screenshots (`npm run build && npm run capture:screenshots` with Chromium installed), review them for private-note or personal data before posting.
+- [ ] The README gallery screenshots in `docs/screenshots/` were captured from the production build with the demo lessons. If you regenerate them (`npm run build && npm run capture:screenshots` with Chromium installed), review them for private-note or personal data before posting.
 - [ ] Reply to early feedback; track issues on GitHub.
 
 ## Phase 10 — After release

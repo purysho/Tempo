@@ -8,7 +8,7 @@ Tempo uses three GitHub Actions workflows. All building and publishing happens o
 | --- | --- | --- |
 | `ci.yml` | Push to `main`, pull requests, manual | `test` job: `npm ci`, typecheck, lint, unit tests, web build, upload `dist` artifact. `e2e` job: installs Chromium with system dependencies, builds, runs Playwright against `/Tempo/`. |
 | `pages.yml` | Push to `main`, manual | Typecheck, unit tests, production build for `/Tempo/`, checks required files exist in `dist/`, then deploys `dist/` with GitHub Pages Actions. |
-| `desktop-release.yml` | Manual dispatch **or** pushing a tag `v*` | Manual = **candidate installers only** (uploaded as workflow artifacts; nothing published). Tag `vX.Y.Z` matching `package.json` = build all platforms, smoke-test unpacked apps, generate and verify `SHA256SUMS.txt`, refuse overwrite, publish one release. |
+| `desktop-release.yml` | Every push to `main`, manual dispatch **or** pushing a tag `v*` | Push to `main` / manual dispatch = **candidate installers only** (uploaded as workflow artifacts; nothing published). Tag `vX.Y.Z` matching `package.json` = build all platforms, smoke-test unpacked apps, generate and verify `SHA256SUMS.txt`, refuse overwrite, publish one release. |
 
 ## One-time repository setup
 
@@ -25,7 +25,7 @@ Releases are **tag-driven**. Do not create a GitHub Release by hand; the workflo
 
 1. Confirm `main` is green (CI) and the Pages deployment from `main` is healthy at https://purysho.github.io/Tempo/.
 2. Update `CHANGELOG.md` if needed. Version lives in three places that must agree: `package.json` (`version`), `vite.config.ts` (`__APP_VERSION__`), and `public/sw.js` (`VERSION` cache name). The tag must equal `v` + `package.json` version; the workflow's `prepare` job fails otherwise.
-3. Optional dry run: **Actions → Desktop release → Run workflow** on `main`. This builds every installer and checksums as downloadable workflow artifacts without creating a release. Download them, install on real Windows, macOS and Linux machines, and run the smoke checks.
+3. Candidate build: every push to `main` starts **Desktop release** automatically, and **Actions → Desktop release → Run workflow** starts one on demand. A candidate run builds every installer and the checksummed set as downloadable workflow artifacts (Artifacts section of the run) without creating a release. Download them, install on real Windows, macOS and Linux machines, and run the smoke checks.
 4. Create and push the tag, either from GitHub Desktop/website or locally:
 
    ```bash
