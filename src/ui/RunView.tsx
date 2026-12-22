@@ -285,7 +285,7 @@ export function RunView(props: RunViewProps) {
                   <button type="button" className="button ghost" onClick={() => requestNext('SKIP')} disabled={run.status === 'complete' || run.status === 'interrupted'}>{t('skip')}</button>
                 </>
               ) : null}
-              <button type="button" className="button ghost danger-text" onClick={requestEnd} disabled={run.status === 'complete'}>{t('endLesson')}</button>
+              <button type="button" className="button ghost danger-text" onClick={requestEnd} disabled={run.status === 'complete'}>{isChain ? t('endChain') : t('endLesson')}</button>
             </div>
           </div>
 

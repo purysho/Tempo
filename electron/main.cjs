@@ -231,15 +231,16 @@ async function runSmoke() {
       };
       const step = () => {
         const root = document.getElementById('root');
+        const shell = document.querySelector('.app-shell');
         const heading = document.querySelector('h1');
         const text = document.body.innerText || '';
-        if (!root || root.childElementCount === 0 || !heading || !text.includes('Tempo')) {
+        if (!root || root.childElementCount === 0 || !shell || !text.includes('Tempo')) {
           if (Date.now() - started > 10000) resolve({ ok: false, stage: 'shell', text: text.slice(0, 200) });
           else setTimeout(step, 150);
           return;
         }
         if (text.includes('Projector connected')) {
-          resolve({ ok: true, stage: 'projector', heading: heading.textContent });
+          resolve({ ok: true, stage: 'projector', heading: heading ? heading.textContent : '' });
           return;
         }
         if (text.includes('Could not open the projector')) {

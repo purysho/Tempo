@@ -8,6 +8,8 @@ test.use({ locale: 'en-GB' });
 test('quick timer: preset, start, pause, resume and reset confirmation', async ({ page }) => {
   await page.goto('./');
   await expect(page.locator('.brand-name')).toHaveText('Tempo');
+  // Home names the page with a single top-level heading (used by screen readers and the desktop smoke check).
+  await expect(page.locator('h1')).toHaveCount(1);
 
   await page.getByRole('button', { name: '1 min', exact: true }).click();
   await page.getByRole('button', { name: /Start quick timer/ }).click();
@@ -98,4 +100,65 @@ test('language switch updates the interface and lessons in Simplified Chinese', 
   await page.getByRole('button', { name: 'English', exact: true }).click();
   await nav.getByRole('button', { name: 'Timer & lessons' }).click();
   await expect(page.getByRole('heading', { name: 'Oral English · 40-minute lesson' })).toBeVisible();
+});
+
+test('desktop smoke path: home renders its shell, a quick timer starts and the projector connects', async ({ page, context }) => {
+  // Mirrors electron/main.cjs --smoke: the app shell and an h1 must exist before
+  // the smoke script clicks anything, then Start quick timer and Open projector.
+  await page.goto('./');
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await expect(page.locator('h1')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^Start quick timer/ })).toBeVisible();
+
+  const popupPromise = context.waitForEvent('page');
+  await page.getByRole('button', { name: /^Start quick timer/ }).click();
+  await expect(page.getByRole('timer')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Quick timer', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Open projector', exact: true }).click();
+  const projector = await popupPromise;
+  await expect(page.getByRole('button', { name: /Projector connected/ })).toBeVisible({ timeout: 10_000 });
+  await expect(projector.locator('.projector-clock')).toBeVisible({ timeout: 10_000 });
+  await expect(projector.locator('.projector-frame')).toContainText('Quick timer');
+});
+
+test('clock chain: named clocks hand over automatically and stop at the last clock', async ({ page }) => {
+  await page.goto('./');
+  const chain = page.locator('.chain-card');
+  await expect(chain).toBeVisible();
+
+  await chain.getByLabel('Chain name (optional)').fill('Morning routine');
+  const rows = chain.locator('.chain-row');
+  await expect(rows).toHaveCount(2);
+  // First clock: 1 second, named Warm-up. Second clock: 30 seconds, named Reading.
+  await rows.nth(0).getByLabel('Clock name 1').fill('Warm-up');
+  await rows.nth(0).getByLabel('Minutes').fill('0');
+  await rows.nth(0).getByLabel('Seconds').fill('1');
+  await rows.nth(1).getByLabel('Clock name 2').fill('Reading');
+  await rows.nth(1).getByLabel('Minutes').fill('0');
+  await rows.nth(1).getByLabel('Seconds').fill('30');
+
+  await chain.getByRole('button', { name: /Start chain/ }).click();
+  await expect(page.getByRole('heading', { name: 'Morning routine' })).toBeVisible();
+  await expect(page.locator('.stage-title')).toHaveText('Warm-up');
+  await expect(page.getByText('Clock 1 of 2').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Full screen', exact: true })).toBeVisible();
+
+  const start = page.getByRole('button', { name: 'Start', exact: true });
+  if (await start.count()) await start.first().click();
+
+  // After the first clock expires the next one starts by itself and says so.
+  await expect(page.locator('.stage-title')).toHaveText('Reading', { timeout: 6_000 });
+  await expect(page.getByText('Next clock started.')).toBeVisible();
+  await expect(page.getByRole('timer')).toHaveText(/^00:(29|30)$/);
+  await expect(page.getByText('Clock 2 of 2').first()).toBeVisible();
+  const overview = page.locator('.stage-overview');
+  await expect(overview).toContainText('Warm-up');
+  await expect(overview).toContainText('Reading');
+
+  // End the chain and land on the chain summary.
+  await page.getByRole('button', { name: 'End chain', exact: true }).last().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'End chain', exact: true }).last().click();
+  await expect(page.getByRole('heading', { name: 'Clock chain summary' })).toBeVisible();
 });

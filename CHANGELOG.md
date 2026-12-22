@@ -29,6 +29,10 @@ First public version. "Less clock-watching. More teaching."
 - **Tests:** domain and property tests (100 deterministic traces checked by an independent validator), storage/IndexedDB, import/export/CSV/print, projector protocol, clock discontinuity, locale parity, desktop artifact contract, and Playwright end-to-end tests against the production build at `/Tempo/`.
 - **Docs:** README, architecture, testing, release, privacy, accessibility, shipping playbook, handoff, contributing, security and this changelog.
 
+### Fixed
+
+- **Desktop smoke test:** the release workflow's `--smoke` check waited for an `<h1>` on the home screen, which had none, so every platform failed at the shell check before starting a timer. The home view now has a screen-reader page heading (`Tempo — Less clock-watching. More teaching.`), the smoke check waits for the app shell instead of an `<h1>`, and the controls card's end button reads **End chain** during a clock chain.
+
 ### Known limitations
 
 - Installers are not code-signed (the macOS app is ad-hoc signed only and not notarized); first-run steps for SmartScreen and Gatekeeper are documented in the README.

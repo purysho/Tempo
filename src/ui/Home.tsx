@@ -79,6 +79,8 @@ export function Home(props: HomeProps) {
 
   return (
     <div className="home">
+      {/* The home view has no other top-level heading; this names the page for screen readers and the desktop smoke check. */}
+      <h1 className="sr-only">{t('appName')} — {t('tagline')}</h1>
       {notice ? <div className="notice notice-info" role="status"><p>{notice}</p></div> : null}
 
       {activeRun && activeRun.status !== 'complete' ? (
